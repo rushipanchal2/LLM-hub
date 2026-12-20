@@ -30,7 +30,7 @@ Free accounts. Keep each key somewhere private until step 4.
 Open Cloud Shell in the `ai-acedemy` project and run (the repo id ties sign-in to this repository only):
 
 ```bash
-git clone https://github.com/sagebold99-gif/llm-hub.git && cd llm-hub
+git clone https://github.com/rushipanchal2/llm-hub.git && cd llm-hub
 REPO_ID=<repo id from the PR description> bash scripts/gcp/setup.sh ai-acedemy
 ```
 
