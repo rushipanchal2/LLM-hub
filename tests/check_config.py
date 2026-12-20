@@ -75,21 +75,37 @@ def check(config: dict, apps: dict) -> list[str]:
             errors.append(f"general_settings.{field} must come from os.environ/...")
     if general.get("store_prompts_in_spend_logs"):
         errors.append("general_settings.store_prompts_in_spend_logs must stay false")
-    if not (config.get("litellm_settings") or {}).get("turn_off_message_logging"):
+    settings = config.get("litellm_settings") or {}
+    if not settings.get("turn_off_message_logging"):
         errors.append("litellm_settings.turn_off_message_logging must stay true")
+    if settings.get("cache"):
+        ttl = (settings.get("cache_params") or {}).get("ttl")
+        if not isinstance(ttl, (int, float)) or not 0 < ttl <= 86400:
+            errors.append("litellm_settings.cache_params.ttl must be set, at most a day (stale answers otherwise)")
+        if (settings.get("cache_params") or {}).get("mode") != "default_off":
+            errors.append("litellm_settings.cache_params.mode must be default_off: apps opt in per call, so a retry "
+                          "after a bad answer still reaches the model")
 
     app_list = (apps or {}).get("apps") or {}
     if not app_list:
         errors.append("apps.yaml has no apps")
     for app, spec in app_list.items():
-        if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", app):
-            errors.append(f"apps.yaml {app}: name must be lowercase letters, digits and dashes")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,23}[a-z0-9]", app):
+            errors.append(f"apps.yaml {app}: name must be 3 to 25 lowercase letters, digits and dashes "
+                          "(its Google identity hubc-<app> has a 30-character limit)")
+        repo_id = spec.get("github_repo_id")
+        if repo_id is not None and (not isinstance(repo_id, int) or repo_id <= 0):
+            errors.append(f"apps.yaml {app}: github_repo_id must be GitHub's numeric repo id")
         models = set(spec.get("models") or [])
         unknown = models - MODEL_NAMES
         if unknown:
             errors.append(f"apps.yaml {app}: unknown models {sorted(unknown)}")
         if "hub-private" in models and models - {"hub-private"}:
             errors.append(f"apps.yaml {app}: a private-data app should only call hub-private")
+        if "hub-private" in models and spec.get("cache", True) is not False:
+            errors.append(f"apps.yaml {app}: a private-data app must set cache: false (nothing it sends is kept)")
+        if "cache" in spec and not isinstance(spec["cache"], bool):
+            errors.append(f"apps.yaml {app}: cache must be true or false")
         budget = spec.get("max_budget")
         if not isinstance(budget, (int, float)) or budget < 0:
             errors.append(f"apps.yaml {app}: max_budget must be a number >= 0")

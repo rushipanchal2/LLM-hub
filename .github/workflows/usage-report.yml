@@ -1,0 +1,50 @@
+# Weekly usage report: calls, tokens, cost, fallbacks and speed per app, job and provider.
+# Mondays 09:00 India time, and from the Actions tab. Shows on the run's summary page.
+# Off until the repository variable HUB_URL is set (after the first deploy, docs/setup.md step 6).
+name: Usage report
+on:
+  schedule:
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Days to cover
+        default: "7"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  report:
+    if: vars.HUB_URL != '' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Google ID token for the private hub
+        id: idtoken
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ vars.HUB_URL }}
+          id_token_include_email: true
+      - name: Report
+        env:
+          HUB_URL: ${{ vars.HUB_URL }}
+          HUB_ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: |
+          gcloud config set project "${{ vars.GCP_PROJECT_ID }}" --quiet
+          key="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
+          echo "::add-mask::$key"
+          pip install --quiet "pyyaml==6.0.2"
+          LITELLM_MASTER_KEY="$key" python scripts/usage.py --days "$DAYS" >> "$GITHUB_STEP_SUMMARY"

@@ -48,6 +48,15 @@ whose own pages say they don't keep API inputs by default:
 Gemini's free tier may use inputs for training outside the EU, UK and EEA, so it is never in `hub-private`.
 `tests/check_config.py` fails CI if a non-listed provider is added to `hub-private` or if it gets a fallback.
 
+## Cache
+
+`litellm_settings.cache` keeps answers in the hub's memory for an hour (`cache_params.ttl`). It is opt-in per call
+(`mode: default_off`), so a retry after a bad answer always reaches a model; [calling.md](calling.md#the-answer-cache)
+says when to opt in. The cache lives on the hub's one instance and is emptied when Cloud Run stops it after a quiet
+spell; [operations.md](operations.md#keep-the-cache-across-restarts-redis) moves it to Redis. Keys with
+`cache: false` in `apps.yaml` get `no-cache` and `no-store` in their metadata, so nothing they send is stored or
+reused. The usage report counts cache hits per app ("From cache").
+
 ## Logging
 
 `turn_off_message_logging` and `store_prompts_in_spend_logs: false` keep prompt and answer text out of logs and the

@@ -4,10 +4,31 @@ Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below me
 
 ## Give a new app a key
 
-1. Add the app to `apps.yaml` (models, `max_budget: 0`, rpm, tpm, tags). CI checks it.
-2. Merge, then in Cloud Shell: `HUB_URL=... python3 scripts/keys.py apply`.
+1. Add the app to `apps.yaml` (models, `max_budget: 0`, rpm, tpm, tags, and `github_repo_id` if it runs in GitHub
+   Actions). CI checks it.
+2. Merge, then in Cloud Shell: `bash scripts/gcp/setup.sh ai-acedemy` (makes its Google identity
+   `hubc-<app>`), run the deploy (lets that identity in), then `HUB_URL=... python3 scripts/keys.py apply`.
+   An app outside Google Cloud and GitHub also needs `bash scripts/gcp/caller-key.sh <app>`.
 3. Copy the key into the app's own secret store:
    `gcloud secrets versions access latest --secret llm-hub-key-<app>` (paste it straight into the app's secret).
+
+## Keys for the team
+
+Use one owner's provider keys in the hub and give each teammate or app its own hub key (`apps.yaml`, then
+`scripts/keys.py apply`). Pooling several people's free-tier provider keys to raise the limits goes against the
+providers' terms (checked 2026-12-20):
+
+- Google APIs Terms, section 2(d): you "will not attempt to circumvent" the documented limits; section 4(b):
+  credentials "are intended to be used by you".
+- OpenRouter Terms, section 7: no creating "multiple accounts as a single user, for purposes of bypassing or
+  circumventing use limits".
+- Cerebras Terms: no sharing "authentication credentials with anyone else"; no circumventing features that
+  "enforce limitations on use".
+- Groq Services Agreement, section 3.2: you may make your account available only to your authorized users, and may
+  not "resell or lease access".
+
+If one owner's free limits run short, the terms-friendly ways up are a team or organization account at the
+provider, or its paid tier.
 
 ## Change an app's limits
 
@@ -19,6 +40,15 @@ the same, so the app needs no change.
 1. Store the Anthropic key: `bash scripts/gcp/set-secret.sh llm-hub-anthropic-api-key`, then redeploy.
 2. In `apps.yaml`, add `hub-premium` to that app's models and set its `max_budget` (USD per 30 days).
 3. Merge and run `keys.py apply`. The key is blocked once it spends its budget.
+
+## Who can reach the hub
+
+Only identities with the Cloud Run invoker role on `llm-hub`: project owners and editors (you), the deploy account,
+and each `hubc-<app>`. List them with
+`gcloud run services get-iam-policy llm-hub --region asia-south1`. To shut an app out at once, remove its identity
+there (`gcloud run services remove-iam-policy-binding llm-hub --region asia-south1 --member serviceAccount:hubc-<app>@ai-acedemy.iam.gserviceaccount.com --role roles/run.invoker`)
+and take it out of `apps.yaml`, or the next deploy lets it back in. Every deploy checks that the hub refuses a call
+with no Google sign-in.
 
 ## Revoke or rotate a key
 
@@ -45,15 +75,35 @@ Add deployments under the right model names in `config/config.yaml`, with `api_k
 
 ## Read usage
 
-Per key, with the admin key:
+Every Monday at 09:00 India time the **Usage report** workflow writes a report on its run page: calls, tokens, cost,
+how often a call fell back, and median seconds, by app, by job tag, by model name and by provider model. Run it any
+time from the Actions tab (pick the number of days), or from Cloud Shell:
 
 ```bash
-KEY="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
-curl -s "$HUB_URL/key/list?return_full_object=true" -H "Authorization: Bearer $KEY" \
-  | python3 -c 'import sys,json; [print(k["key_alias"], k["spend"], k["models"]) for k in json.load(sys.stdin)["keys"]]'
+HUB_URL=... python3 scripts/usage.py --days 7          # Markdown
+HUB_URL=... python3 scripts/usage.py --days 30 --json  # for other tools
 ```
 
-Spend is written once a minute. A weekly usage line per app and job comes in phase 3.
+It counts successful calls; provider errors are in Cloud Logging (service `llm-hub`). Spend is written once a minute.
+
+## Keep the hub warm (live features)
+
+The hub scales to zero, so the first call after a quiet spell waits while Cloud Run starts it. Batch jobs don't mind.
+For a live feature such as a streaming tutor, set the repository variable `HUB_MIN_INSTANCES` to `1` and run the
+deploy: one instance then stays up all the time, which is no longer inside the free tier (roughly the price of one
+always-on 1 vCPU, 2 GiB instance in Mumbai; check Cloud Run pricing before you switch). Set it back to `0` to stop.
+
+## Keep the cache across restarts (Redis)
+
+The answer cache is in the hub's memory: free, but emptied whenever Cloud Run stops the instance. If the usage
+report shows many repeats that miss the cache, keep it in Redis instead. Upstash has a free Redis plan that is
+enough for this; check its current limits when you sign up.
+
+1. Make an Upstash Redis database in Mumbai (or the nearest region) and copy its `rediss://` URL.
+2. `bash scripts/gcp/set-secret.sh llm-hub-redis-url` and paste the URL. The deploy attaches it as `REDIS_URL`.
+3. In `config/config.yaml`, change `cache_params.type` from `local` to `redis`, then merge and deploy.
+
+To go back, set `type: local` again and deploy; the secret can stay.
 
 ## Upgrading LiteLLM
 

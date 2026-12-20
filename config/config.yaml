@@ -114,6 +114,19 @@ litellm_settings:
   drop_params: true            # a provider that lacks a param (e.g. seed) ignores it instead of failing
   turn_off_message_logging: true   # callbacks get usage and cost, never prompt or answer text
   json_logs: true              # one JSON line per log entry, readable in Cloud Logging
+  # Cache: a call that opts in with "cache": {"use-cache": true} and repeats an earlier one (same model name,
+  # messages and parameters) within an hour gets the stored answer back, with no provider call and no use of a
+  # free quota. Opt-in, because an app that asks again after a bad answer, or to get a new variation, must reach
+  # the model. The shared clients opt in for embeddings by default and for chat with cache=True.
+  # In memory on the hub's one instance: free, and emptied when Cloud Run stops the instance after a quiet spell.
+  # To keep it across restarts, switch to Redis (docs/operations.md). Keys of private-data apps can never use
+  # the cache (apps.yaml, cache: false).
+  cache: true
+  cache_params:
+    mode: default_off
+    type: local
+    ttl: 3600
+    supported_call_types: [acompletion, atext_completion, aembedding]
 
 router_settings:
   routing_strategy: simple-shuffle   # spreads calls across free tiers, weighted by rpm

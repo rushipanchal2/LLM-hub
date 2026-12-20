@@ -16,10 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
       - run: pip install "pyyaml==6.0.2"
       - name: Config and apps.yaml follow the rules
         run: python tests/check_config.py
-      - name: The rule checker catches each mistake
+      - name: Rule checker and client header tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
 
   hub:
@@ -42,19 +44,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
       - run: pip install "pyyaml==6.0.2"
       - name: Build the hub image (the same Dockerfile that deploys)
         run: docker build -t llm-hub:ci .
       - name: Start the hub with mock providers
         run: |
+          python tests/fake_provider.py 8099 &   # answers hub-fast and hub-private, so the cache can be tested
           python tests/make_test_config.py "$RUNNER_TEMP/test-config.yaml"
           docker run -d --name hub --network host \
             -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
             -e DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/litellm" \
             -e LITELLM_MASTER_KEY \
             llm-hub:ci
-      - name: Every app reaches exactly its models, and hub-long fails over
+      - name: Every app reaches exactly its models, hub-long fails over, and the cache works
         run: python tests/smoke_test.py --mode mock
+      - name: Shared Python and TypeScript clients work against the hub
+        run: python tests/client_test.py
+      - name: Usage report reads the spend log
+        run: |
+          sleep 5   # spend is written every 2 s in the test config
+          python scripts/usage.py --days 1 | tee "$RUNNER_TEMP/usage.md"
+          grep -q '### By app' "$RUNNER_TEMP/usage.md"
       - name: Key sync creates, updates and revokes app keys
         env:
           KEY_STORE: dir:${{ runner.temp }}/keys
