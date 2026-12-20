@@ -12,6 +12,21 @@ Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below me
 3. Copy the key into the app's own secret store:
    `gcloud secrets versions access latest --secret llm-hub-key-<app>` (paste it straight into the app's secret).
 
+## Test in a browser (admin UI)
+
+The LiteLLM admin UI is off by default. To test from a browser, set the repository variable `HUB_ADMIN_UI` to
+`true` and run the deploy (Actions > Deploy to Cloud Run > Run workflow). The hub stays private, so open it through
+Cloud Shell, which signs you in to Google:
+
+```bash
+gcloud run services proxy llm-hub --region asia-south1 --port 8080
+```
+
+Then Cloud Shell's **Web preview > Preview on port 8080**, add `/ui` to the address, and sign in with user name
+`admin` and the admin key (`gcloud secrets versions access latest --secret llm-hub-master-key`). The **Test Key**
+page lets you chat with `hub-fast`, `hub-json` and the other model names. Set `HUB_ADMIN_UI` back to `false` and
+deploy again when you're done.
+
 ## Keys for the team
 
 Use one owner's provider keys in the hub and give each teammate or app its own hub key (`apps.yaml`, then
