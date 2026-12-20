@@ -24,7 +24,7 @@ apps ──(Google sign-in + app key)──▶ private LLM hub on Cloud Run ─�
 | `hub-premium` | hard reasoning | Claude (paid); no app has it yet |
 | `hub-embed` | embeddings | Gemini embeddings |
 
-Details and why: [docs/models.md](docs/models.md). Calling it from an app: [docs/calling.md](docs/calling.md).
+Details and why: [docs/models.md](docs/models.md). Calling it from an app: [docs/calling.md](docs/calling.md). Free test deploy on Hugging Face: [docs/test-deploy.md](docs/test-deploy.md).
 
 ## Status
 
