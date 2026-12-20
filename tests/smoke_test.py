@@ -236,8 +236,11 @@ def mock_mode(hub: Hub, r: Results) -> None:
         r.check(info.get("max_budget") is not None and info.get("rpm_limit") is not None,
                 "keys carry a budget and a rate limit", str({k: info.get(k) for k in ('max_budget', 'rpm_limit')}))
 
-        status, _ = hub.call("GET", "/ui", None, timeout=10)
-        r.check(status != 200, "the admin UI is switched off", f"HTTP {status}")
+        # LiteLLM still serves the UI's static files with DISABLE_ADMIN_UI; the switch shows in its UI config and
+        # stops UI sign-in (SSO key generation answers with the "Admin UI is disabled" page).
+        status, body = hub.call("GET", "/.well-known/litellm-ui-config", None, timeout=10)
+        r.check(status == 200 and isinstance(body, dict) and body.get("admin_ui_disabled") is True,
+                "the admin UI is switched off", f"HTTP {status} {str(body)[:200]}")
     finally:
         hub.delete_keys(list(keys.values()))
 
