@@ -12,6 +12,24 @@ Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below me
 3. Copy the key into the app's own secret store:
    `gcloud secrets versions access latest --secret llm-hub-key-<app>` (paste it straight into the app's secret).
 
+## Keys for the team
+
+Use one owner's provider keys in the hub and give each teammate or app its own hub key (`apps.yaml`, then
+`scripts/keys.py apply`). Pooling several people's free-tier provider keys to raise the limits goes against the
+providers' terms (checked 2026-12-20):
+
+- Google APIs Terms, section 2(d): you "will not attempt to circumvent" the documented limits; section 4(b):
+  credentials "are intended to be used by you".
+- OpenRouter Terms, section 7: no creating "multiple accounts as a single user, for purposes of bypassing or
+  circumventing use limits".
+- Cerebras Terms: no sharing "authentication credentials with anyone else"; no circumventing features that
+  "enforce limitations on use".
+- Groq Services Agreement, section 3.2: you may make your account available only to your authorized users, and may
+  not "resell or lease access".
+
+If one owner's free limits run short, the terms-friendly ways up are a team or organization account at the
+provider, or its paid tier.
+
 ## Change an app's limits
 
 Edit its entry in `apps.yaml`, merge, run `keys.py plan` to see the change, then `keys.py apply`. The key stays
