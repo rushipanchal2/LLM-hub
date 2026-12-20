@@ -6,7 +6,7 @@ Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below me
 
 1. Add the app to `apps.yaml` (models, `max_budget: 0`, rpm, tpm, tags, and `github_repo_id` if it runs in GitHub
    Actions). CI checks it.
-2. Merge, then in Cloud Shell: `REPO_ID=… bash scripts/gcp/setup.sh ai-acedemy` (makes its Google identity
+2. Merge, then in Cloud Shell: `bash scripts/gcp/setup.sh ai-acedemy` (makes its Google identity
    `hubc-<app>`), run the deploy (lets that identity in), then `HUB_URL=... python3 scripts/keys.py apply`.
    An app outside Google Cloud and GitHub also needs `bash scripts/gcp/caller-key.sh <app>`.
 3. Copy the key into the app's own secret store:

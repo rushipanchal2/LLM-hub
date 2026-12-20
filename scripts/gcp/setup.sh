@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time Google Cloud setup for the LLM hub. Run it in Cloud Shell, as the project owner:
-#   git clone https://github.com/rushipanchal2/llm-hub.git && cd llm-hub
+#   git clone https://github.com/rushipanchal2/LLM-hub.git && cd LLM-hub
 #   bash scripts/gcp/setup.sh ai-acedemy
 # Safe to run again: every step skips what already exists. Creates no keys: GitHub Actions signs in with
 # Workload Identity Federation, only from this repository's main branch. Walkthrough: docs/setup.md.
@@ -8,8 +8,8 @@ set -euo pipefail
 
 PROJECT_ID="${1:?usage: setup.sh <PROJECT_ID>}"
 REGION="${REGION:-asia-south1}"
-REPO="rushipanchal2/llm-hub"
-REPO_ID="${REPO_ID:-REPLACE_WITH_REPO_ID}"   # GitHub's numeric id for $REPO; survives renames, can't be re-registered
+REPO="rushipanchal2/LLM-hub"
+REPO_ID="${REPO_ID:-1504250024}"   # GitHub's numeric id for $REPO; survives renames, can't be re-registered
 AR_REPO="llm-hub"
 POOL="github"                                 # the pool AI Academy already made; one provider per repository
 PROVIDER="llm-hub"
