@@ -12,7 +12,7 @@ leaked app key alone gets nowhere, and only your admin key can make or change ap
 ```
 apps ──(Google sign-in + app key)──▶ private LLM hub on Cloud Run ──▶ Groq · Cerebras · Gemini · OpenRouter (free tiers)
                                    keys, limits, router,        └─▶ Claude (paid, off until a key is given a budget)
-                                   failover, usage log ──▶ Postgres (free Supabase project)
+                                   failover, usage log ──▶ Postgres (free Neon project)
 ```
 
 | Model name | For | Goes to |
@@ -29,7 +29,7 @@ Details and why: [docs/models.md](docs/models.md). Calling it from an app: [docs
 ## Status
 
 All five planned phases are built and tested in CI with mock providers. Nothing is deployed yet: deploying needs the
-one-time setup in [docs/setup.md](docs/setup.md) (your provider keys, a free Supabase project, one Cloud Shell
+one-time setup in [docs/setup.md](docs/setup.md) (your provider keys, a free Neon database, one Cloud Shell
 script).
 
 | Phase | What | State |

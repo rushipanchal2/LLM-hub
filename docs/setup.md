@@ -17,13 +17,19 @@ Free accounts. Keep each key somewhere private until step 4.
 
 ## 2. Create the database
 
-1. In Supabase, make a **new free project** named `llm-hub`, region **Mumbai (ap-south-1)**. A separate project keeps
-   the academy's database and its row-level security untouched.
-2. Open **Connect** and copy the **Session pooler** connection string (port 5432 on the pooler host). Cloud Run
-   reaches Supabase over IPv4, which the direct connection doesn't offer on the free plan, and LiteLLM's schema
-   migrations need session mode, not the transaction pooler (port 6543).
-3. Put the database password into it. If the password has symbols, URL-encode them.
-4. Supabase pauses a free project after a week with no activity; the hub's daily traffic keeps it awake.
+The hub needs a small Postgres database for its keys and usage log. Free Neon (used for the test deploy):
+
+1. Sign up at https://neon.tech on the free plan and make a project named `llm-hub`. Pick the Asia Pacific region
+   nearest Mumbai (Singapore if Mumbai isn't listed).
+2. On the project's dashboard, press **Connect**, turn **Connection pooling off**, and copy the connection string.
+   It looks like `postgresql://USER:PASSWORD@ep-NAME.REGION.aws.neon.tech/neondb?sslmode=require`. LiteLLM runs its
+   schema migrations at start-up, and those need the direct connection, not the pooled one.
+3. Store it with `bash scripts/gcp/set-secret.sh llm-hub-database-url` in step 4; never paste it in chat or a file.
+4. Neon's free compute sleeps after a few idle minutes and wakes on the next query, so the first call after a
+   quiet spell takes a moment longer.
+
+Supabase works too (a free project, its **Session pooler** string on port 5432, which Cloud Run reaches over IPv4),
+but a free Supabase organization holds only 2 active projects.
 
 ## 3. Google Cloud: one script
 
