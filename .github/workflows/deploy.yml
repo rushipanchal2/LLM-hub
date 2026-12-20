@@ -1,0 +1,102 @@
+# Deploys the hub to Cloud Run (Mumbai) on every push to main, and from the Actions tab.
+# Off until the repository variable GCP_PROJECT_ID is set (the job is skipped, not failed).
+# One-time setup: docs/setup.md. Signs in with Workload Identity Federation: no key file, main branch only.
+name: Deploy to Cloud Run
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: { group: deploy, cancel-in-progress: false }
+
+jobs:
+  deploy:
+    if: vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: cloud-run
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
+      SERVICE: llm-hub
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check settings
+        env:
+          WIF: ${{ vars.GCP_WIF_PROVIDER }}
+          SA: ${{ vars.GCP_DEPLOY_SA }}
+        run: |
+          [ -n "$WIF" ] && [ -n "$SA" ] || { echo "::error::Set GCP_WIF_PROVIDER and GCP_DEPLOY_SA (docs/setup.md)"; exit 1; }
+          echo "IMAGE=$REGION-docker.pkg.dev/$PROJECT/llm-hub/llm-hub:$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Which secrets exist (names only)
+        run: |
+          gcloud config set project "$PROJECT" --quiet
+          gcloud secrets list --filter='name~llm-hub-' --format='value(name.basename())' > "$RUNNER_TEMP/secrets.txt"
+          echo "Secrets present: $(tr '\n' ' ' < "$RUNNER_TEMP/secrets.txt")"
+          for need in llm-hub-master-key llm-hub-database-url; do
+            grep -qx "$need" "$RUNNER_TEMP/secrets.txt" || { echo "::error::Secret $need is missing (docs/setup.md, step 4)"; exit 1; }
+          done
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+
+      - name: Build and push the image
+        run: |
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Deploy
+        id: deploy
+        run: |
+          # env name = secret name; provider keys are attached only when their secret exists.
+          map="LITELLM_MASTER_KEY=llm-hub-master-key DATABASE_URL=llm-hub-database-url
+               GROQ_API_KEY=llm-hub-groq-api-key CEREBRAS_API_KEY=llm-hub-cerebras-api-key
+               GEMINI_API_KEY=llm-hub-gemini-api-key OPENROUTER_API_KEY=llm-hub-openrouter-api-key
+               ANTHROPIC_API_KEY=llm-hub-anthropic-api-key"
+          secrets=""
+          for pair in $map; do
+            name="${pair#*=}"
+            grep -qx "$name" "$RUNNER_TEMP/secrets.txt" && secrets="${secrets:+$secrets,}${pair%%=*}=$name:latest"
+          done
+          # Public address, but every call needs a hub key (LiteLLM checks it). One instance: no Redis needed.
+          # Billed only while a request runs; startup CPU boost shortens the cold start.
+          gcloud run deploy "$SERVICE" \
+            --image "$IMAGE" --region "$REGION" \
+            --service-account "llm-hub-runtime@$PROJECT.iam.gserviceaccount.com" \
+            --allow-unauthenticated --port 4000 \
+            --cpu 1 --memory 2Gi --concurrency 40 --timeout 300 \
+            --min-instances 0 --max-instances 1 --cpu-throttling --cpu-boost \
+            --set-env-vars "DISABLE_ADMIN_UI=True" \
+            --set-secrets "$secrets" --quiet
+          url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Hub is up
+        run: |
+          for i in $(seq 1 24); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${{ steps.deploy.outputs.url }}/health/liveliness" || true)"
+            [ "$code" = 200 ] && { echo "Liveliness OK"; exit 0; }
+            sleep 5
+          done
+          echo "::error::/health/liveliness did not return 200 (last: $code)"; exit 1
+
+      - name: Every free model name answers (real providers, a few tiny calls)
+        env:
+          HUB_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          key="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
+          echo "::add-mask::$key"
+          pip install --quiet "pyyaml==6.0.2"
+          LITELLM_MASTER_KEY="$key" python tests/smoke_test.py --mode live

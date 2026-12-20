@@ -1,0 +1,68 @@
+# Checks every pull request and push to main. No provider keys and no cloud: the hub runs here with canned replies.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: Config rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "pyyaml==6.0.2"
+      - name: Config and apps.yaml follow the rules
+        run: python tests/check_config.py
+      - name: The rule checker catches each mistake
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+  hub:
+    name: Hub smoke test (mock providers)
+    runs-on: ubuntu-latest
+    needs: config
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: litellm
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      LITELLM_MASTER_KEY: sk-ci-only-master-key
+      HUB_URL: http://127.0.0.1:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "pyyaml==6.0.2"
+      - name: Build the hub image (the same Dockerfile that deploys)
+        run: docker build -t llm-hub:ci .
+      - name: Start the hub with mock providers
+        run: |
+          python tests/make_test_config.py "$RUNNER_TEMP/test-config.yaml"
+          docker run -d --name hub --network host \
+            -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
+            -e DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/litellm" \
+            -e LITELLM_MASTER_KEY \
+            llm-hub:ci
+      - name: Every app reaches exactly its models, and hub-long fails over
+        run: python tests/smoke_test.py --mode mock
+      - name: Key sync creates, updates and revokes app keys
+        env:
+          KEY_STORE: dir:${{ runner.temp }}/keys
+        run: |
+          python scripts/keys.py apply
+          python scripts/keys.py plan | tee "$RUNNER_TEMP/plan.txt"
+          if grep -vq '^= ' "$RUNNER_TEMP/plan.txt"; then echo "::error::apply left differences"; exit 1; fi
+          python scripts/keys.py revoke academy-web
+      - name: Hub log on failure
+        if: failure()
+        run: docker logs hub 2>&1 | tail -200

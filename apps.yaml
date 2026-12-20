@@ -1,0 +1,54 @@
+# One hub key per app. scripts/keys.py creates any key that's missing and keeps limits in step with this file.
+# Keys are stored in Secret Manager as llm-hub-key-<app>; their values are never printed.
+#
+#   models        model names the app may call (config/config.yaml)
+#   max_budget    USD per budget_duration. Free models are priced at 0 in config.yaml, so a $0 key can use them all
+#                 and is refused any paid model. Raise it only for a key you give hub-premium.
+#   rpm / tpm     requests and tokens per minute for this key, so one batch job can't use up a shared free tier
+#   tags          default tags; apps add their own per call (metadata.tags), e.g. news-summary, tutor-answer
+#
+# hub-premium (paid) is in no app's list yet. To turn it on for an app: add it to that app's models, set its
+# max_budget, run scripts/keys.py apply.
+
+budget_duration: 30d
+
+apps:
+  academy-content:
+    description: AI Academy content worker (news, posts, videos, course drafts, tutor answers)
+    models: [hub-fast, hub-json, hub-long, hub-embed]
+    max_budget: 0
+    rpm: 60
+    tpm: 300000
+    tags: [academy]
+
+  academy-web:
+    description: AI Academy web app (live features, later)
+    models: [hub-fast, hub-json, hub-embed]
+    max_budget: 0
+    rpm: 30
+    tpm: 100000
+    tags: [academy]
+
+  linkagent:
+    description: LinkAgent-HITL (resumes and recruiter messages, private data)
+    models: [hub-private]
+    max_budget: 0
+    rpm: 30
+    tpm: 100000
+    tags: [linkagent]
+
+  notification-router:
+    description: Message Notification Router
+    models: [hub-fast, hub-json]
+    max_budget: 0
+    rpm: 30
+    tpm: 100000
+    tags: [router]
+
+  autodev:
+    description: Autodev agents
+    models: [hub-fast, hub-json, hub-long]
+    max_budget: 0
+    rpm: 30
+    tpm: 200000
+    tags: [autodev]

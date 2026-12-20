@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Keeps the hub's app keys in step with apps.yaml. Run it in Cloud Shell (or anywhere gcloud is signed in):
+
+  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py plan     # show what would change
+  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py apply    # make it so
+  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py revoke academy-web
+
+- Each app's key has the alias app:<name>. A missing key is created; an existing one gets apps.yaml's models,
+  budget and limits. A key for an app no longer in apps.yaml is reported, never deleted by apply.
+- A new key's value goes straight into Secret Manager as llm-hub-key-<name>. It is never printed.
+  Copy it into the app with: gcloud secrets versions access latest --secret llm-hub-key-<name>
+- The admin (master) key is read from Secret Manager (llm-hub-master-key), or from LITELLM_MASTER_KEY if set.
+- KEY_STORE=dir:/some/folder writes new keys to files there instead of Secret Manager (for local tests).
+Needs PyYAML (preinstalled in Cloud Shell)."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ALIAS_PREFIX = "app:"
+SECRET_PREFIX = "llm-hub-key-"
+
+
+def gcloud(*args: str, stdin: str | None = None) -> str:
+    out = subprocess.run(["gcloud", *args], input=stdin, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"gcloud {' '.join(args[:3])} failed: {out.stderr.strip()[:300]}")
+    return out.stdout
+
+
+def master_key() -> str:
+    return os.environ.get("LITELLM_MASTER_KEY") or gcloud(
+        "secrets", "versions", "access", "latest", "--secret", "llm-hub-master-key").strip()
+
+
+def store_key(app: str, value: str) -> str:
+    store = os.environ.get("KEY_STORE", "secret-manager")
+    name = SECRET_PREFIX + app
+    if store.startswith("dir:"):
+        folder = pathlib.Path(store[4:])
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / name
+        path.write_text(value)
+        path.chmod(0o600)
+        return str(path)
+    exists = subprocess.run(["gcloud", "secrets", "describe", name], capture_output=True).returncode == 0
+    if exists:
+        gcloud("secrets", "versions", "add", name, "--data-file=-", stdin=value)
+    else:
+        gcloud("secrets", "create", name, "--replication-policy", "automatic", "--data-file=-", stdin=value)
+    return f"Secret Manager: {name}"
+
+
+class Hub:
+    def __init__(self, url: str, key: str):
+        self.url, self.key = url.rstrip("/"), key
+
+    def call(self, method: str, path: str, body: dict | None = None):
+        req = urllib.request.Request(self.url + path, method=method,
+                                     data=json.dumps(body).encode() if body is not None else None)
+        req.add_header("authorization", f"Bearer {self.key}")
+        req.add_header("content-type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                return json.loads(res.read())
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"hub answered HTTP {e.code} on {path}: {e.read().decode(errors='replace')[:300]}")
+
+    def keys_by_alias(self) -> dict[str, dict]:
+        found, page = {}, 1
+        while True:
+            body = self.call("GET", f"/key/list?return_full_object=true&page={page}&size=100")
+            for k in body.get("keys", []):
+                alias = k.get("key_alias") or ""
+                if alias.startswith(ALIAS_PREFIX):
+                    found[alias[len(ALIAS_PREFIX):]] = k
+            if page >= (body.get("total_pages") or 1):
+                return found
+            page += 1
+
+
+def wanted(spec: dict, duration: str) -> dict:
+    return {"models": list(spec["models"]), "max_budget": float(spec["max_budget"]), "budget_duration": duration,
+            "rpm_limit": spec["rpm"], "tpm_limit": spec["tpm"],
+            "metadata": {"tags": spec.get("tags", []), "description": spec.get("description", "")}}
+
+
+def differences(current: dict, want: dict) -> list[str]:
+    diffs = []
+    for field in ("models", "max_budget", "budget_duration", "rpm_limit", "tpm_limit"):
+        have = current.get(field)
+        if field == "max_budget" and have is not None:
+            have = float(have)
+        if have != want[field]:
+            diffs.append(f"{field} {have!r} -> {want[field]!r}")
+    return diffs
+
+
+def main() -> int:
+    if len(sys.argv) < 2 or sys.argv[1] not in ("plan", "apply", "revoke"):
+        print(__doc__)
+        return 2
+    action = sys.argv[1]
+    url = os.environ.get("HUB_URL")
+    if not url:
+        raise SystemExit("Set HUB_URL to the hub's address")
+    hub = Hub(url, master_key())
+    apps = yaml.safe_load((ROOT / "apps.yaml").read_text())
+    duration = apps.get("budget_duration", "30d")
+    existing = hub.keys_by_alias()
+
+    if action == "revoke":
+        app = sys.argv[2] if len(sys.argv) > 2 else ""
+        if app not in existing:
+            raise SystemExit(f"No key with alias {ALIAS_PREFIX}{app}")
+        hub.call("POST", "/key/delete", {"keys": [existing[app]["token"]]})
+        print(f"Revoked {app}'s key. Run apply to give it a new one.")
+        return 0
+
+    for app, spec in apps["apps"].items():
+        want = wanted(spec, duration)
+        if app not in existing:
+            print(f"+ {app}: new key, models {want['models']}, budget ${want['max_budget']:g}, {want['rpm_limit']} rpm")
+            if action == "apply":
+                body = hub.call("POST", "/key/generate", {"key_alias": ALIAS_PREFIX + app, **want})
+                where = store_key(app, body["key"])
+                print(f"  saved to {where}")
+            continue
+        diffs = differences(existing[app], want)
+        if not diffs:
+            print(f"= {app}: up to date")
+            continue
+        print(f"~ {app}: " + "; ".join(diffs))
+        if action == "apply":
+            hub.call("POST", "/key/update", {"key": existing[app]["token"], **want})
+    for app in sorted(set(existing) - set(apps["apps"])):
+        print(f"! {app}: has a key but is not in apps.yaml (revoke it with: keys.py revoke {app})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

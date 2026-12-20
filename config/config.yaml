@@ -1,0 +1,143 @@
+# LLM hub: LiteLLM proxy config. Apps call the model NAMES below (hub-*), never a provider model,
+# so a provider can be swapped here without touching any app. See docs/models.md.
+#
+# Rules this file must keep (tests/check_config.py enforces them in CI):
+#   - Provider keys come only from the environment (os.environ/...), never written here.
+#   - Every free-tier deployment sets input/output cost to 0, so spend shows real money only.
+#   - hub-private only reaches providers that say they don't keep API inputs (Groq, Cerebras),
+#     and never falls back to another group.
+#   - hub-premium is the only group with a paid model.
+#   - rpm on each deployment is the provider's free-tier limit, so the router spreads calls under it.
+# Free-tier limits and model ids change: re-check them when a smoke test or a 404 says so.
+
+model_list:
+  # ---- hub-fast: short summaries, classification, scoring -------------------------------------
+  - model_name: hub-fast
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-fast
+    litellm_params:
+      model: cerebras/gpt-oss-120b
+      api_key: os.environ/CEREBRAS_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-fast
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-fast
+    litellm_params:
+      model: openrouter/meta-llama/llama-3.3-70b-instruct:free
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 20
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-json: must answer with one JSON object (response_format json_object) ---------------
+  # OpenRouter's free models are left out: JSON mode depends on whichever host serves them.
+  - model_name: hub-json
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-json
+    litellm_params:
+      model: cerebras/gpt-oss-120b
+      api_key: os.environ/CEREBRAS_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-json
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-long: course drafts, long context ----------------------------------------------------
+  - model_name: hub-long
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-private: resumes and personal data ---------------------------------------------------
+  # Only providers whose own pages say they don't keep API inputs by default (docs/models.md).
+  # Never Gemini or Mistral free tiers, which may use inputs for training. No fallback group.
+  - model_name: hub-private
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-private
+    litellm_params:
+      model: cerebras/gpt-oss-120b
+      api_key: os.environ/CEREBRAS_API_KEY
+      rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-premium: paid Claude. Only keys you give it can call it, within their budget ---------
+  - model_name: hub-premium
+    litellm_params:
+      model: anthropic/claude-sonnet-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # ---- hub-embed: embeddings (lesson search for the tutor, later) -------------------------------
+  - model_name: hub-embed
+    litellm_params:
+      model: gemini/gemini-embedding-001
+      api_key: os.environ/GEMINI_API_KEY
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+    model_info:
+      mode: embedding
+
+litellm_settings:
+  num_retries: 2               # try other deployments in the group before giving up
+  request_timeout: 120         # seconds; course drafts on Gemini can be slow
+  drop_params: true            # a provider that lacks a param (e.g. seed) ignores it instead of failing
+  turn_off_message_logging: true   # callbacks get usage and cost, never prompt or answer text
+  json_logs: true              # one JSON line per log entry, readable in Cloud Logging
+
+router_settings:
+  routing_strategy: simple-shuffle   # spreads calls across free tiers, weighted by rpm
+  enable_pre_call_checks: true       # skip deployments whose context window is too small
+  allowed_fails: 2
+  cooldown_time: 60                  # seconds a failing deployment rests
+  allowed_fails_policy:
+    RateLimitErrorAllowedFails: 1    # one 429 rests that provider at once
+    AuthenticationErrorAllowedFails: 1
+  retry_policy:
+    RateLimitErrorRetries: 3         # a 429 retries on another deployment
+    AuthenticationErrorRetries: 1
+    TimeoutErrorRetries: 1
+    NotFoundErrorRetries: 0
+  fallbacks:
+    - hub-fast: [hub-long]
+    - hub-json: [hub-long]
+    - hub-long: [hub-fast]
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY   # admin key; apps get their own keys (apps.yaml)
+  database_url: os.environ/DATABASE_URL       # Postgres for keys, budgets and spend
+  proxy_batch_write_at: 60                    # write spend once a minute, not per call
+  database_connection_pool_limit: 5           # one instance, one worker, small Supabase plan
+  disable_error_logs: true                    # provider errors go to Cloud Logging, not the spend table
+  store_model_in_db: false                    # models come from this file only
+  store_prompts_in_spend_logs: false          # never store prompts or answers

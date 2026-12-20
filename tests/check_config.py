@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Static checks on config/config.yaml and apps.yaml. Run: python3 tests/check_config.py
+Fails (exit 1) with one line per problem. Needs PyYAML."""
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MODEL_NAMES = {"hub-fast", "hub-json", "hub-long", "hub-private", "hub-premium", "hub-embed"}
+PAID_GROUPS = {"hub-premium"}
+# Providers whose own pages say they don't keep API inputs by default (docs/models.md).
+PRIVATE_PROVIDERS = {"groq", "cerebras", "ollama", "ollama_chat"}
+KEY_FIELDS = ("api_key", "api_base", "aws_secret_access_key", "vertex_credentials")
+
+
+def load(path: pathlib.Path) -> dict:
+    with path.open() as f:
+        return yaml.safe_load(f)
+
+
+def provider(model: str) -> str:
+    return model.split("/", 1)[0]
+
+
+def check(config: dict, apps: dict) -> list[str]:
+    errors: list[str] = []
+    groups: dict[str, list[dict]] = {}
+    for i, d in enumerate(config.get("model_list") or []):
+        name = d.get("model_name")
+        params = d.get("litellm_params") or {}
+        where = f"model_list[{i}] ({name})"
+        if name not in MODEL_NAMES:
+            errors.append(f"{where}: unknown model name; allowed: {sorted(MODEL_NAMES)}")
+        if "/" not in str(params.get("model", "")):
+            errors.append(f"{where}: model needs a provider prefix like groq/...")
+        for field in KEY_FIELDS:
+            value = params.get(field)
+            if value is not None and field == "api_key" and not str(value).startswith("os.environ/"):
+                errors.append(f"{where}: {field} must come from os.environ/..., never be written in the file")
+        if name not in PAID_GROUPS:
+            if params.get("input_cost_per_token") != 0 or params.get("output_cost_per_token") != 0:
+                errors.append(f"{where}: free-tier deployments must set input_cost_per_token and output_cost_per_token to 0")
+        groups.setdefault(name, []).append(params)
+
+    missing = MODEL_NAMES - groups.keys()
+    if missing:
+        errors.append(f"model names with no deployment: {sorted(missing)}")
+
+    for params in groups.get("hub-private", []):
+        if provider(params.get("model", "")) not in PRIVATE_PROVIDERS:
+            errors.append(f"hub-private: {params.get('model')} is not on the no-retention list {sorted(PRIVATE_PROVIDERS)}")
+
+    fallbacks = (config.get("router_settings") or {}).get("fallbacks") or []
+    for rule in fallbacks:
+        for src, dests in rule.items():
+            if src not in groups:
+                errors.append(f"fallback from unknown group {src}")
+            if src == "hub-private":
+                errors.append("hub-private must not fall back to another group (private data would leave the no-retention providers)")
+            for dest in dests:
+                if dest not in groups:
+                    errors.append(f"fallback {src} -> unknown group {dest}")
+                if dest in PAID_GROUPS:
+                    errors.append(f"fallback {src} -> {dest}: a free group must never fall back to a paid one")
+                if dest == "hub-private":
+                    errors.append(f"fallback {src} -> hub-private: other apps' traffic must not use the private group")
+
+    general = config.get("general_settings") or {}
+    for field in ("master_key", "database_url"):
+        if not str(general.get(field, "")).startswith("os.environ/"):
+            errors.append(f"general_settings.{field} must come from os.environ/...")
+    if general.get("store_prompts_in_spend_logs"):
+        errors.append("general_settings.store_prompts_in_spend_logs must stay false")
+    if not (config.get("litellm_settings") or {}).get("turn_off_message_logging"):
+        errors.append("litellm_settings.turn_off_message_logging must stay true")
+
+    app_list = (apps or {}).get("apps") or {}
+    if not app_list:
+        errors.append("apps.yaml has no apps")
+    for app, spec in app_list.items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", app):
+            errors.append(f"apps.yaml {app}: name must be lowercase letters, digits and dashes")
+        models = set(spec.get("models") or [])
+        unknown = models - MODEL_NAMES
+        if unknown:
+            errors.append(f"apps.yaml {app}: unknown models {sorted(unknown)}")
+        if "hub-private" in models and models - {"hub-private"}:
+            errors.append(f"apps.yaml {app}: a private-data app should only call hub-private")
+        budget = spec.get("max_budget")
+        if not isinstance(budget, (int, float)) or budget < 0:
+            errors.append(f"apps.yaml {app}: max_budget must be a number >= 0")
+        for field in ("rpm", "tpm"):
+            if not isinstance(spec.get(field), int) or spec[field] <= 0:
+                errors.append(f"apps.yaml {app}: {field} must be a positive whole number")
+    return errors
+
+
+def main() -> int:
+    config = load(ROOT / "config" / "config.yaml")
+    apps = load(ROOT / "apps.yaml")
+    errors = check(config, apps)
+    for e in errors:
+        print(f"ERROR: {e}")
+    if not errors:
+        groups = sorted({d["model_name"] for d in config["model_list"]})
+        print(f"OK: {len(config['model_list'])} deployments in {len(groups)} model names, {len(apps['apps'])} apps")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
