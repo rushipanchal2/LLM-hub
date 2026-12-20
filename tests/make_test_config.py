@@ -41,6 +41,8 @@ def main(out: str) -> None:
         d["litellm_params"] = params
     # Fail fast in tests: no long waits on the broken group.
     config["litellm_settings"]["request_timeout"] = 5
+    # Write spend every few seconds so the usage report sees test calls quickly.
+    config["general_settings"]["proxy_batch_write_at"] = 2
     pathlib.Path(out).write_text(yaml.safe_dump(config, sort_keys=False))
     print(f"wrote {out} ({len(config['model_list'])} mock deployments)")
 

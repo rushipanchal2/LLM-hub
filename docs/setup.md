@@ -67,5 +67,13 @@ HUB_URL=https://llm-hub-<number>.asia-south1.run.app python3 scripts/keys.py pla
 HUB_URL=https://llm-hub-<number>.asia-south1.run.app python3 scripts/keys.py apply
 ```
 
-Each app's key goes into Secret Manager as `llm-hub-key-<app>`; nothing is printed. Phase 2 moves the AI Academy
-onto its key.
+Each app's key goes into Secret Manager as `llm-hub-key-<app>`; nothing is printed.
+
+## 7. Turn on the weekly usage report
+
+Add the repository variable `HUB_URL` (the hub's address from step 5). The **Usage report** workflow then runs every
+Monday; see docs/operations.md.
+
+## 8. Move the apps
+
+AI Academy first (its own `docs/llm-hub.md`), then the others: [apps.md](apps.md).

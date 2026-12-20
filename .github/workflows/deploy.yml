@@ -72,12 +72,13 @@ jobs:
           done
           # Public address, but every call needs a hub key (LiteLLM checks it). One instance: no Redis needed.
           # Billed only while a request runs; startup CPU boost shortens the cold start.
+          # HUB_MIN_INSTANCES=1 keeps one instance warm for live features (no cold start, but it costs money).
           gcloud run deploy "$SERVICE" \
             --image "$IMAGE" --region "$REGION" \
             --service-account "llm-hub-runtime@$PROJECT.iam.gserviceaccount.com" \
             --allow-unauthenticated --port 4000 \
             --cpu 1 --memory 2Gi --concurrency 40 --timeout 300 \
-            --min-instances 0 --max-instances 1 --cpu-throttling --cpu-boost \
+            --min-instances "${{ vars.HUB_MIN_INSTANCES || '0' }}" --max-instances 1 --cpu-throttling --cpu-boost \
             --set-env-vars "DISABLE_ADMIN_UI=True" \
             --set-secrets "$secrets" --quiet
           url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"

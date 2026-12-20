@@ -45,15 +45,23 @@ Add deployments under the right model names in `config/config.yaml`, with `api_k
 
 ## Read usage
 
-Per key, with the admin key:
+Every Monday at 09:00 India time the **Usage report** workflow writes a report on its run page: calls, tokens, cost,
+how often a call fell back, and median seconds, by app, by job tag, by model name and by provider model. Run it any
+time from the Actions tab (pick the number of days), or from Cloud Shell:
 
 ```bash
-KEY="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
-curl -s "$HUB_URL/key/list?return_full_object=true" -H "Authorization: Bearer $KEY" \
-  | python3 -c 'import sys,json; [print(k["key_alias"], k["spend"], k["models"]) for k in json.load(sys.stdin)["keys"]]'
+HUB_URL=... python3 scripts/usage.py --days 7          # Markdown
+HUB_URL=... python3 scripts/usage.py --days 30 --json  # for other tools
 ```
 
-Spend is written once a minute. A weekly usage line per app and job comes in phase 3.
+It counts successful calls; provider errors are in Cloud Logging (service `llm-hub`). Spend is written once a minute.
+
+## Keep the hub warm (live features)
+
+The hub scales to zero, so the first call after a quiet spell waits while Cloud Run starts it. Batch jobs don't mind.
+For a live feature such as a streaming tutor, set the repository variable `HUB_MIN_INSTANCES` to `1` and run the
+deploy: one instance then stays up all the time, which is no longer inside the free tier (roughly the price of one
+always-on 1 vCPU, 2 GiB instance in Mumbai; check Cloud Run pricing before you switch). Set it back to `0` to stop.
 
 ## Upgrading LiteLLM
 

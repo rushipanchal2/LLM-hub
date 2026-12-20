@@ -3,6 +3,13 @@
 The hub speaks the OpenAI API. Use any OpenAI client with the hub's address plus `/v1` and the app's own key.
 Ask for a model name from [models.md](models.md), never a provider model. Add a tag per job so usage shows by feature.
 
+## The shared clients (easiest)
+
+One file each, no dependencies: copy [`clients/python/hub_client.py`](../clients/python/hub_client.py) or
+[`clients/typescript/hub.ts`](../clients/typescript/hub.ts) into the app. Both have `text`, `chat`, `chatJson` /
+`chat_json` (asks for one JSON object, parses it, runs your check, retries once with a correction note) and `embed`,
+retry once on 429 or 5xx, and add your app's tags to every call.
+
 ## curl
 
 ```bash

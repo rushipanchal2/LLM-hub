@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
       - run: pip install "pyyaml==6.0.2"
       - name: Build the hub image (the same Dockerfile that deploys)
         run: docker build -t llm-hub:ci .
@@ -55,6 +57,13 @@ jobs:
             llm-hub:ci
       - name: Every app reaches exactly its models, and hub-long fails over
         run: python tests/smoke_test.py --mode mock
+      - name: Shared Python and TypeScript clients work against the hub
+        run: python tests/client_test.py
+      - name: Usage report reads the spend log
+        run: |
+          sleep 5   # spend is written every 2 s in the test config
+          python scripts/usage.py --days 1 | tee "$RUNNER_TEMP/usage.md"
+          grep -q '### By app' "$RUNNER_TEMP/usage.md"
       - name: Key sync creates, updates and revokes app keys
         env:
           KEY_STORE: dir:${{ runner.temp }}/keys

@@ -79,6 +79,40 @@ class Hub:
             body["response_format"] = {"type": "json_object"}
         return self.call("POST", "/v1/chat/completions", key, body)
 
+    def stream_text(self, key: str, model: str) -> tuple[int, str]:
+        """Streams a chat answer (server-sent events) and joins the pieces."""
+        body = json.dumps({"model": model, "stream": True, "max_tokens": 40,
+                           "messages": [{"role": "user", "content": "Say hi in two words."}]}).encode()
+        req = urllib.request.Request(self.url + "/v1/chat/completions", data=body, method="POST")
+        req.add_header("content-type", "application/json")
+        req.add_header("authorization", f"Bearer {key}")
+        pieces = []
+        try:
+            with urllib.request.urlopen(req, timeout=150) as res:
+                for raw in res:
+                    line = raw.decode().strip()
+                    if not line.startswith("data:") or line == "data: [DONE]":
+                        continue
+                    delta = json.loads(line[5:]).get("choices", [{}])[0].get("delta", {})
+                    pieces.append(delta.get("content") or "")
+                return res.status, "".join(pieces)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")[:300]
+
+    def messages(self, key: str, model: str):
+        """Anthropic Messages format (what the Anthropic SDK sends), for apps like Autodev."""
+        req_body = {"model": model, "max_tokens": 40, "messages": [{"role": "user", "content": "Say hi."}]}
+        data = json.dumps(req_body).encode()
+        req = urllib.request.Request(self.url + "/v1/messages", data=data, method="POST")
+        req.add_header("content-type", "application/json")
+        req.add_header("x-api-key", key)
+        req.add_header("anthropic-version", "2023-06-01")
+        try:
+            with urllib.request.urlopen(req, timeout=150) as res:
+                return res.status, json.loads(res.read())
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")[:300]
+
     def embed(self, key: str, model: str):
         return self.call("POST", "/v1/embeddings", key, {"model": model, "input": ["lesson search smoke test"]})
 
@@ -144,6 +178,13 @@ def mock_mode(hub: Hub, r: Results) -> None:
                                 content(body)[:200])
                 else:
                     r.check(status in (400, 401, 403, 422), f"{app} can't call {model}", f"HTTP {status}")
+
+        status, text = hub.stream_text(keys["academy-web"], "hub-fast")
+        r.check(status == 200 and "hub-fast" in text, "streaming answers arrive in pieces and join up", f"HTTP {status} {text[:200]}")
+        status, body = hub.messages(keys["autodev"], "hub-fast")
+        blocks = body.get("content", []) if isinstance(body, dict) else []
+        r.check(status == 200 and any(b.get("type") == "text" for b in blocks),
+                "the Anthropic-format endpoint answers (for the Anthropic SDK)", f"HTTP {status} {str(body)[:200]}")
 
         status, body = hub.call("GET", f"/key/info?key={keys['linkagent']}", hub.master_key)
         info = body.get("info", {}) if isinstance(body, dict) else {}
