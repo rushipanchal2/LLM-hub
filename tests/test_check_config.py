@@ -68,6 +68,21 @@ class CheckConfigTest(unittest.TestCase):
         a["apps"]["autodev"]["github_repo_id"] = "sagebold99-gif/Ai-academy"
         self.assertTrue(any("numeric" in e for e in self.errors(apps=a)))
 
+    def test_private_app_must_not_be_cached(self):
+        a = copy.deepcopy(self.apps)
+        del a["apps"]["linkagent"]["cache"]
+        self.assertTrue(any("cache: false" in e for e in self.errors(apps=a)))
+
+    def test_cache_must_be_opt_in(self):
+        c = copy.deepcopy(self.config)
+        del c["litellm_settings"]["cache_params"]["mode"]
+        self.assertTrue(any("default_off" in e for e in self.errors(config=c)))
+
+    def test_cache_needs_a_ttl(self):
+        c = copy.deepcopy(self.config)
+        del c["litellm_settings"]["cache_params"]["ttl"]
+        self.assertTrue(any("ttl" in e for e in self.errors(c)))
+
     def test_prompt_storage_stays_off(self):
         c = copy.deepcopy(self.config)
         c["general_settings"]["store_prompts_in_spend_logs"] = True

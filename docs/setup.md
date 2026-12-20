@@ -55,7 +55,7 @@ bash scripts/gcp/set-secret.sh llm-hub-gemini-api-key
 bash scripts/gcp/set-secret.sh llm-hub-openrouter-api-key
 ```
 
-Leave out `llm-hub-anthropic-api-key` until you decide to give an app `hub-premium`.
+Leave out `llm-hub-anthropic-api-key` until you decide to give an app `hub-premium`. `llm-hub-redis-url` is optional too (docs/operations.md, Redis for the cache).
 
 ## 5. Deploy
 

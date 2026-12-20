@@ -100,10 +100,15 @@ class Hub:
             page += 1
 
 
+NO_CACHE = {"no-cache": True, "no-store": True}
+
+
 def wanted(spec: dict, duration: str) -> dict:
+    metadata = {"tags": spec.get("tags", []), "description": spec.get("description", "")}
+    if spec.get("cache", True) is False:
+        metadata["cache"] = NO_CACHE   # the hub neither reads nor writes its cache for this key
     return {"models": list(spec["models"]), "max_budget": float(spec["max_budget"]), "budget_duration": duration,
-            "rpm_limit": spec["rpm"], "tpm_limit": spec["tpm"],
-            "metadata": {"tags": spec.get("tags", []), "description": spec.get("description", "")}}
+            "rpm_limit": spec["rpm"], "tpm_limit": spec["tpm"], "metadata": metadata}
 
 
 def differences(current: dict, want: dict) -> list[str]:
@@ -114,6 +119,10 @@ def differences(current: dict, want: dict) -> list[str]:
             have = float(have)
         if have != want[field]:
             diffs.append(f"{field} {have!r} -> {want[field]!r}")
+    have_cache = (current.get("metadata") or {}).get("cache")
+    want_cache = want["metadata"].get("cache")
+    if have_cache != want_cache:
+        diffs.append(f"cache {'off' if have_cache else 'on'} -> {'off' if want_cache else 'on'}")
     return diffs
 
 

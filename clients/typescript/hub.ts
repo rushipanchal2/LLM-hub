@@ -104,14 +104,22 @@ export class HubClient {
     return [...this.appTags, ...(extra ?? [])];
   }
 
-  /** One chat completion; returns the full OpenAI-format response. */
-  async chat(model: string, messages: ChatMessage[], params: Record<string, unknown> & { tags?: string[] } = {}) {
-    const { tags, ...rest } = params;
+  /** One chat completion; returns the full OpenAI-format response. cache: true lets the hub answer a repeat of the
+   * same call (same model, messages and params, within an hour) from its cache. Leave it off where a repeat should
+   * get a new answer, such as a retry after a bad reply or a "write another" button. */
+  async chat(model: string, messages: ChatMessage[], params: Record<string, unknown> & { tags?: string[]; cache?: boolean } = {}) {
+    const { tags, cache, ...rest } = params;
     const all = this.tags(tags);
-    return this.post("/chat/completions", { model, messages, ...rest, ...(all.length ? { metadata: { tags: all } } : {}) });
+    return this.post("/chat/completions", {
+      model,
+      messages,
+      ...rest,
+      ...(all.length ? { metadata: { tags: all } } : {}),
+      ...(cache ? { cache: { "use-cache": true } } : {}),
+    });
   }
 
-  async text(model: string, messages: ChatMessage[], params: Record<string, unknown> & { tags?: string[] } = {}) {
+  async text(model: string, messages: ChatMessage[], params: Record<string, unknown> & { tags?: string[]; cache?: boolean } = {}) {
     const body = await this.chat(model, messages, params);
     const content: string | null | undefined = body?.choices?.[0]?.message?.content;
     if (!content) throw new HubError(200, "empty_reply", "the model returned no text");
@@ -149,12 +157,14 @@ export class HubClient {
     throw new Error(`model reply failed checks twice: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
   }
 
-  async embed(texts: string[], opts: { model?: string; tags?: string[] } = {}): Promise<number[][]> {
+  /** Embeddings; the same texts give the same vectors, so repeats come from the hub's cache unless cache: false. */
+  async embed(texts: string[], opts: { model?: string; tags?: string[]; cache?: boolean } = {}): Promise<number[][]> {
     const all = this.tags(opts.tags);
     const body = await this.post("/embeddings", {
       model: opts.model ?? "hub-embed",
       input: texts,
       ...(all.length ? { metadata: { tags: all } } : {}),
+      ...(opts.cache === false ? {} : { cache: { "use-cache": true } }),
     });
     return [...body.data].sort((a: any, b: any) => a.index - b.index).map((row: any) => row.embedding);
   }

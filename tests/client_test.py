@@ -34,6 +34,11 @@ def main() -> int:
         check(extract_json('Here you go: {"a": 1} hope that helps') == {"a": 1}, "extract_json finds JSON inside prose")
         text = hub.text("hub-fast", [{"role": "user", "content": "hi"}], tags=["py-text"])
         check("hub-fast" in text, "text() gets an answer from hub-fast", text)
+        ask = [{"role": "user", "content": "py cache check"}]
+        first, cached = (hub.text("hub-fast", ask, cache=True) for _ in range(2))
+        plain = hub.text("hub-fast", ask)
+        check(first == cached and plain != first, "cache=True repeats come from the cache, plain calls don't",
+              f"{first} {cached} {plain}")
         calls = []
 
         def validate(value):

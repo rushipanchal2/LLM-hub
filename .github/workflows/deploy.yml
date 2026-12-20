@@ -66,14 +66,14 @@ jobs:
           map="LITELLM_MASTER_KEY=llm-hub-master-key DATABASE_URL=llm-hub-database-url
                GROQ_API_KEY=llm-hub-groq-api-key CEREBRAS_API_KEY=llm-hub-cerebras-api-key
                GEMINI_API_KEY=llm-hub-gemini-api-key OPENROUTER_API_KEY=llm-hub-openrouter-api-key
-               ANTHROPIC_API_KEY=llm-hub-anthropic-api-key"
+               ANTHROPIC_API_KEY=llm-hub-anthropic-api-key REDIS_URL=llm-hub-redis-url"
           secrets=""
           for pair in $map; do
             name="${pair#*=}"
             grep -qx "$name" "$RUNNER_TEMP/secrets.txt" && secrets="${secrets:+$secrets,}${pair%%=*}=$name:latest"
           done
           # Private: Cloud Run lets in only callers signed in to Google as an allowed identity (granted below), and
-          # LiteLLM then checks the app key. One instance: no Redis needed.
+          # LiteLLM then checks the app key. One instance, so rate limits need no Redis.
           # Billed only while a request runs; startup CPU boost shortens the cold start.
           # HUB_MIN_INSTANCES=1 keeps one instance warm for live features (no cold start, but it costs money).
           gcloud run deploy "$SERVICE" \

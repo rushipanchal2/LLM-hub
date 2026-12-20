@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usage report: calls, tokens, cost, fallbacks and speed per app, per job tag and per provider model.
+"""Usage report: calls, tokens, cost, fallbacks, cache hits and speed per app, per job tag and per provider model.
 
   HUB_URL=https://llm-hub-....run.app python3 scripts/usage.py --days 7          # Markdown to the screen
   HUB_URL=... python3 scripts/usage.py --days 7 --json > usage.json               # for other tools
@@ -59,7 +59,7 @@ def summarise(rows: list[dict]) -> dict:
     groups: dict[str, dict[str, dict]] = {"app": {}, "tag": {}, "provider_model": {}, "model_name": {}}
 
     def bucket(kind: str, name: str) -> dict:
-        return groups[kind].setdefault(name, {"calls": 0, "tokens": 0, "cost_usd": 0.0, "fallbacks": 0, "ms": []})
+        return groups[kind].setdefault(name, {"calls": 0, "tokens": 0, "cost_usd": 0.0, "fallbacks": 0, "cached": 0, "ms": []})
 
     for row in rows:
         if row.get("status") not in (None, "success"):
@@ -73,12 +73,13 @@ def summarise(rows: list[dict]) -> dict:
             b["tokens"] += int(row.get("total_tokens") or 0)
             b["cost_usd"] += float(row.get("spend") or 0)
             b["fallbacks"] += 1 if meta.get("attempted_fallbacks") else 0
+            b["cached"] += 1 if str(row.get("cache_hit")).lower() == "true" else 0
             if row.get("request_duration_ms") is not None:
                 b["ms"].append(float(row["request_duration_ms"]))
     out = {}
     for kind, items in groups.items():
         out[kind] = {name: {"calls": b["calls"], "tokens": b["tokens"], "cost_usd": round(b["cost_usd"], 6),
-                            "fallbacks": b["fallbacks"],
+                            "fallbacks": b["fallbacks"], "cached": b["cached"],
                             "median_seconds": round(statistics.median(b["ms"]) / 1000, 2) if b["ms"] else None}
                      for name, b in sorted(items.items(), key=lambda kv: -kv[1]["calls"])}
     return out
@@ -94,10 +95,10 @@ def markdown(summary: dict, start: dt.datetime, end: dt.datetime) -> str:
         items = summary[kind]
         if not items:
             continue
-        lines += [f"### {titles[kind]}", "", "| Name | Calls | Tokens | Cost (USD) | Fell back | Median s |",
-                  "|---|---:|---:|---:|---:|---:|"]
+        lines += [f"### {titles[kind]}", "", "| Name | Calls | Tokens | Cost (USD) | Fell back | From cache | Median s |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
         for name, v in items.items():
-            lines.append(f"| {name} | {v['calls']} | {v['tokens']:,} | {v['cost_usd']:.4f} | {v['fallbacks']} | "
+            lines.append(f"| {name} | {v['calls']} | {v['tokens']:,} | {v['cost_usd']:.4f} | {v['fallbacks']} | {v['cached']} | "
                          f"{v['median_seconds'] if v['median_seconds'] is not None else '-'} |")
         lines.append("")
     return "\n".join(lines)

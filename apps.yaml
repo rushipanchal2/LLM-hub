@@ -6,6 +6,8 @@
 #                 and is refused any paid model. Raise it only for a key you give hub-premium.
 #   rpm / tpm     requests and tokens per minute for this key, so one batch job can't use up a shared free tier
 #   tags          default tags; apps add their own per call (metadata.tags), e.g. news-summary, tutor-answer
+#   cache         false switches the hub's answer cache off for this key: nothing it sends is stored or reused.
+#                 Required for apps on hub-private. Default true (same request within an hour = stored answer).
 #   github_repo_id  optional: GitHub's numeric id of a repo whose Actions (main branch) may sign in to Google as this
 #                 app to reach the private hub, with no key file. Apps elsewhere use a key file (docs/apps.md).
 #
@@ -40,6 +42,7 @@ apps:
   linkagent:
     description: LinkAgent-HITL (resumes and recruiter messages, private data)
     models: [hub-private]
+    cache: false   # resumes and personal messages are never kept in the cache
     max_budget: 0
     rpm: 30
     tpm: 100000

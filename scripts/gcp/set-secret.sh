@@ -7,7 +7,7 @@ set -euo pipefail
 NAME="${1:?usage: set-secret.sh <name> [--generate]}"
 case "$NAME" in
   llm-hub-master-key|llm-hub-database-url|llm-hub-groq-api-key|llm-hub-cerebras-api-key|\
-  llm-hub-gemini-api-key|llm-hub-openrouter-api-key|llm-hub-anthropic-api-key) ;;
+  llm-hub-gemini-api-key|llm-hub-openrouter-api-key|llm-hub-anthropic-api-key|llm-hub-redis-url) ;;
   *) echo "Unknown name: $NAME (see docs/setup.md, step 4)" >&2; exit 1 ;;
 esac
 PROJECT_ID="$(gcloud config get-value project 2>/dev/null)"

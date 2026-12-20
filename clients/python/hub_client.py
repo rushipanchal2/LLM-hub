@@ -103,9 +103,14 @@ class HubClient:
     def _tags(self, tags: Iterable[str] | None) -> list[str]:
         return self.app_tags + list(tags or [])
 
-    def chat(self, model: str, messages: list[dict], *, tags: Iterable[str] | None = None, **params: Any) -> dict:
-        """One chat completion; returns the full OpenAI-format response."""
+    def chat(self, model: str, messages: list[dict], *, tags: Iterable[str] | None = None, cache: bool = False,
+             **params: Any) -> dict:
+        """One chat completion; returns the full OpenAI-format response. cache=True lets the hub answer a repeat of
+        the same call (same model, messages and params, within an hour) from its cache. Leave it off where a
+        repeat should get a new answer, such as a retry after a bad reply or a "write another" button."""
         body = {"model": model, "messages": messages, **params}
+        if cache:
+            body["cache"] = {"use-cache": True}
         all_tags = self._tags(tags)
         if all_tags:
             body["metadata"] = {"tags": all_tags}
@@ -137,8 +142,12 @@ class HubClient:
                 ]
         raise ValueError(f"model reply failed checks twice: {last_error}")
 
-    def embed(self, texts: list[str], *, model: str = "hub-embed", tags: Iterable[str] | None = None) -> list[list[float]]:
+    def embed(self, texts: list[str], *, model: str = "hub-embed", tags: Iterable[str] | None = None,
+              cache: bool = True) -> list[list[float]]:
+        """Embeddings; the same texts give the same vectors, so repeats come from the hub's cache by default."""
         body: dict = {"model": model, "input": texts}
+        if cache:
+            body["cache"] = {"use-cache": True}
         all_tags = self._tags(tags)
         if all_tags:
             body["metadata"] = {"tags": all_tags}

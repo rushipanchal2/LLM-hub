@@ -75,6 +75,18 @@ For a live feature such as a streaming tutor, set the repository variable `HUB_M
 deploy: one instance then stays up all the time, which is no longer inside the free tier (roughly the price of one
 always-on 1 vCPU, 2 GiB instance in Mumbai; check Cloud Run pricing before you switch). Set it back to `0` to stop.
 
+## Keep the cache across restarts (Redis)
+
+The answer cache is in the hub's memory: free, but emptied whenever Cloud Run stops the instance. If the usage
+report shows many repeats that miss the cache, keep it in Redis instead. Upstash has a free Redis plan that is
+enough for this; check its current limits when you sign up.
+
+1. Make an Upstash Redis database in Mumbai (or the nearest region) and copy its `rediss://` URL.
+2. `bash scripts/gcp/set-secret.sh llm-hub-redis-url` and paste the URL. The deploy attaches it as `REDIS_URL`.
+3. In `config/config.yaml`, change `cache_params.type` from `local` to `redis`, then merge and deploy.
+
+To go back, set `type: local` again and deploy; the secret can stay.
+
 ## Upgrading LiteLLM
 
 The image is pinned by digest in `Dockerfile`. To move to a newer release:

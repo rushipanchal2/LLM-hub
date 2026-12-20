@@ -11,6 +11,11 @@ const check = (ok: boolean, label: string, detail = "") => {
 check(JSON.stringify(extractJson('Sure! ```json\n{"a": 1}\n```')) === '{"a":1}', "extractJson finds JSON inside a code fence");
 const text = await hub.text("hub-fast", [{ role: "user", content: "hi" }], { tags: ["ts-text"] });
 check(text.includes("hub-fast"), "text() gets an answer from hub-fast", text);
+const ask = [{ role: "user" as const, content: "ts cache check" }];
+const first = await hub.text("hub-fast", ask, { cache: true });
+const cached = await hub.text("hub-fast", ask, { cache: true });
+const plain = await hub.text("hub-fast", ask);
+check(first === cached && plain !== first, "cache: true repeats come from the cache, plain calls don't", `${first} ${cached} ${plain}`);
 let calls = 0;
 const data = await hub.chatJson("hub-json", {
   system: "Reply with JSON",

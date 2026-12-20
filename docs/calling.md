@@ -26,6 +26,22 @@ One file each, no dependencies: copy [`clients/python/hub_client.py`](../clients
 retry once on 429 or 5xx, add your app's tags to every call, and send the Google ID token when you pass `id_token`
 (Python, e.g. `id_token=google_id_token(HUB_URL)`) or `idToken` (TypeScript, a function returning a token).
 
+## The answer cache
+
+The hub keeps answers for an hour, but uses them only for calls that ask: send `"cache": {"use-cache": true}` in the
+request body (the shared clients: `cache=True` / `{ cache: true }` on `chat` and `text`). A call that repeats an
+earlier one exactly (same model name, messages and parameters) then gets the stored answer at once, with no
+provider call and no use of a free quota. A hit carries the response header `x-litellm-cache-key`.
+
+- Turn it on for calls that should give the same answer every time: summarising the same news story, tagging the
+  same text, a page that several people open.
+- Leave it off for a retry after a bad answer, a "write another" button, or anything meant to vary: a cached call
+  would get the same answer back.
+- Embeddings are cached by default in the shared clients (the same text always gives the same vector); pass
+  `cache=False` / `{ cache: false }` to skip it.
+- Keys of private-data apps (`cache: false` in `apps.yaml`, such as LinkAgent) never use the cache, even when a call
+  asks for it.
+
 ## curl
 
 ```bash

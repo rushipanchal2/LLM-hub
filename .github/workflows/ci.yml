@@ -51,13 +51,14 @@ jobs:
         run: docker build -t llm-hub:ci .
       - name: Start the hub with mock providers
         run: |
+          python tests/fake_provider.py 8099 &   # answers hub-fast and hub-private, so the cache can be tested
           python tests/make_test_config.py "$RUNNER_TEMP/test-config.yaml"
           docker run -d --name hub --network host \
             -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
             -e DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/litellm" \
             -e LITELLM_MASTER_KEY \
             llm-hub:ci
-      - name: Every app reaches exactly its models, and hub-long fails over
+      - name: Every app reaches exactly its models, hub-long fails over, and the cache works
         run: python tests/smoke_test.py --mode mock
       - name: Shared Python and TypeScript clients work against the hub
         run: python tests/client_test.py

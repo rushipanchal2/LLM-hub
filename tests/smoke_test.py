@@ -59,6 +59,21 @@ class Hub:
         except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
             return 0, f"no answer: {e}"
 
+    def chat_with_headers(self, key: str, model: str, prompt: str, use_cache: bool = False):
+        """One chat call that also returns the response headers (x-litellm-cache-key marks a cache hit)."""
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 40}
+        if use_cache:
+            body["cache"] = {"use-cache": True}
+        req = urllib.request.Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                     headers=google_headers())
+        req.add_header("content-type", "application/json")
+        req.add_header("authorization", f"Bearer {key}")
+        try:
+            with urllib.request.urlopen(req, timeout=150) as res:
+                return res.status, {k.lower(): v for k, v in res.headers.items()}, json.loads(res.read())
+        except urllib.error.HTTPError as e:
+            return e.code, {}, e.read().decode(errors="replace")[:300]
+
     def new_key(self, alias: str, models: list[str], spec: dict, budget_duration: str) -> str:
         status, body = self.call("POST", "/key/generate", self.master_key, {
             "key_alias": alias,
@@ -68,7 +83,8 @@ class Hub:
             "rpm_limit": spec.get("rpm", 30),
             "tpm_limit": spec.get("tpm", 100000),
             "duration": "1h",
-            "metadata": {"tags": spec.get("tags", []), "purpose": "smoke test"},
+            "metadata": {"tags": spec.get("tags", []), "purpose": "smoke test",
+                         **({"cache": {"no-cache": True, "no-store": True}} if spec.get("cache", True) is False else {})},
         })
         if status != 200:
             raise SystemExit(f"FAIL: could not create key {alias}: HTTP {status} {str(body)[:300]}")
@@ -192,9 +208,23 @@ def mock_mode(hub: Hub, r: Results) -> None:
                 else:
                     r.check(status in (400, 401, 403, 422), f"{app} can't call {model}", f"HTTP {status}")
 
-        status, text = hub.stream_text(keys["academy-web"], "hub-fast")
-        r.check(status == 200 and "hub-fast" in text, "streaming answers arrive in pieces and join up", f"HTTP {status} {text[:200]}")
-        status, body = hub.messages(keys["autodev"], "hub-fast")
+        status, text = hub.stream_text(keys["academy-web"], "hub-json")
+        r.check(status == 200 and "hub-json" in text, "streaming answers arrive in pieces and join up", f"HTTP {status} {text[:200]}")
+
+        # Cache: the fake provider answers with a new random number each time, so the same answer twice is a hit.
+        prompt = f"cache check {time.time()}"
+        _, h1, b1 = hub.chat_with_headers(keys["academy-content"], "hub-fast", prompt, use_cache=True)
+        _, h2, b2 = hub.chat_with_headers(keys["academy-content"], "hub-fast", prompt, use_cache=True)
+        r.check(content(b1) and content(b1) == content(b2) and "x-litellm-cache-key" in h2,
+                "a repeated call that opts in gets the cached answer", f"{content(b1)[:80]} / {content(b2)[:80]}")
+        _, _, b3 = hub.chat_with_headers(keys["academy-content"], "hub-fast", prompt)
+        r.check(content(b3) and content(b3) != content(b1), "a call that doesn't opt in reaches the model", content(b3)[:80])
+        _, h4, b4 = hub.chat_with_headers(keys["linkagent"], "hub-private", prompt, use_cache=True)
+        _, h5, b5 = hub.chat_with_headers(keys["linkagent"], "hub-private", prompt, use_cache=True)
+        r.check(content(b4) and content(b4) != content(b5) and "x-litellm-cache-key" not in h5,
+                "a private-data key is never served from the cache", f"{content(b4)[:80]} / {content(b5)[:80]}")
+        # hub-json, because the fake provider behind hub-fast in CI speaks only chat completions.
+        status, body = hub.messages(keys["autodev"], "hub-json")
         blocks = body.get("content", []) if isinstance(body, dict) else []
         r.check(status == 200 and any(b.get("type") == "text" for b in blocks),
                 "the Anthropic-format endpoint answers (for the Anthropic SDK)", f"HTTP {status} {str(body)[:200]}")

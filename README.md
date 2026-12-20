@@ -39,9 +39,10 @@ script).
 | 3 | Weekly usage report per app, job and provider | built (`scripts/usage.py`, weekly workflow) |
 | 4 | Shared Python and TypeScript clients; guides for LinkAgent, the router and Autodev; Claude-format endpoint | built ([docs/apps.md](docs/apps.md)) |
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
+| + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 
-Left for later, on purpose: a response cache (needs Redis; only worth it if the usage report shows repeated
-prompts), Langfuse traces, GitHub Models and a local Ollama model for `hub-private`.
+Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in
+[docs/operations.md](docs/operations.md)), Langfuse traces, GitHub Models and a local Ollama model for `hub-private`.
 
 ## Layout
 
@@ -51,11 +52,12 @@ prompts), Langfuse traces, GitHub Models and a local Ollama model for `hub-priva
 | `apps.yaml` | one entry per app: models it may call, budget, rpm/tpm, tags |
 | `Dockerfile` | the pinned LiteLLM image plus the config |
 | `scripts/keys.py` | makes and updates app keys from `apps.yaml`; new keys go to Secret Manager, never to the screen |
-| `scripts/usage.py` | usage report: calls, tokens, cost, fallbacks, speed per app, job and provider |
+| `scripts/usage.py` | usage report: calls, tokens, cost, fallbacks, cache hits, speed per app, job and provider |
 | `clients/` | one-file clients for apps: `python/hub_client.py`, `typescript/hub.ts` (JSON answers with checks and one retry) |
 | `scripts/gcp/` | one-time Google Cloud setup (incl. one Google identity per app), storing secrets, key files for apps outside Google |
 | `tests/check_config.py` | rules the config must keep (keys from env only, free models cost 0, private stays private) |
 | `tests/smoke_test.py` | against a running hub: mock mode in CI, live mode after each deploy |
+| `tests/fake_provider.py` | a stand-in provider for CI whose answers differ every call, so cache hits can be told apart |
 | `tests/client_test.py` | both clients against a running mock hub |
 | `.github/workflows/` | CI on every PR; deploy to Cloud Run on merge to `main`; weekly usage report (both skipped until set up) |
 | `docs/operations.md` | everyday jobs: add an app, rotate a key, add a provider, upgrade LiteLLM, read usage |
