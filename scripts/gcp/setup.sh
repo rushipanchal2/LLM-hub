@@ -58,6 +58,37 @@ gcloud iam service-accounts add-iam-policy-binding "$RUNTIME" \
   --member "serviceAccount:$DEPLOYER" --role roles/iam.serviceAccountUser >/dev/null  # run the hub as the runtime account
 # The runtime account gets each secret one by one (scripts/gcp/set-secret.sh), never all secrets in the project.
 
+say "One Google identity per app (hubc-<app>), the only callers the private hub lets in besides you"
+# apps.yaml lists the apps; for each, an identity that may call the hub and nothing else. The deploy grants it
+# run.invoker on the hub. An app whose entry has github_repo_id signs in from that repo's GitHub Actions (main branch)
+# with no key file; any other app uses a key file made with scripts/gcp/caller-key.sh.
+apps="$(python3 - <<'PY'
+import yaml
+apps = yaml.safe_load(open("apps.yaml"))["apps"]
+print(" ".join("%s:%s" % (name, spec.get("github_repo_id", "")) for name, spec in apps.items()))
+PY
+)"
+created=0
+for entry in $apps; do
+  app="${entry%%:*}"
+  sa "hubc-$app" "LLM hub caller: $app"
+done
+[ "$created" = 1 ] && { echo "Waiting 20 s for the new accounts to be visible to IAM"; sleep 20; }
+for entry in $apps; do
+  app="${entry%%:*}"; repo_id="${entry#*:}"
+  caller="hubc-$app@$PROJECT_ID.iam.gserviceaccount.com"
+  # Long jobs mint fresh Google ID tokens for themselves as they run (GitHub's are only valid 10 minutes).
+  gcloud iam service-accounts add-iam-policy-binding "$caller" --member "serviceAccount:$caller" \
+    --role roles/iam.serviceAccountOpenIdTokenCreator >/dev/null
+  if [ -n "$repo_id" ]; then
+    gcloud iam service-accounts add-iam-policy-binding "$caller" --role roles/iam.workloadIdentityUser \
+      --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository_id/$repo_id" >/dev/null
+    echo "  $app: signs in from GitHub repo id $repo_id (main branch), no key file"
+  else
+    echo "  $app: needs a key file when you move it (bash scripts/gcp/caller-key.sh $app)"
+  fi
+done
+
 say "GitHub sign-in without keys: only $REPO, only its main branch"
 gcloud iam workload-identity-pools describe "$POOL" --location global >/dev/null 2>&1 ||
   gcloud iam workload-identity-pools create "$POOL" --location global --display-name "GitHub Actions"
@@ -82,4 +113,7 @@ Done. Next, in GitHub: $REPO > Settings > Secrets and variables > Actions > Vari
 
 Then store the secrets (docs/setup.md, step 4) with: bash scripts/gcp/set-secret.sh <name>
 Nothing deploys until GCP_PROJECT_ID is set.
+
+For AI Academy (sagebold99-gif/Ai-academy > Settings > Secrets and variables > Actions > Variables), later:
+  CONTENT_LLM_HUB_SA  hubc-academy-content@$PROJECT_ID.iam.gserviceaccount.com
 OUT

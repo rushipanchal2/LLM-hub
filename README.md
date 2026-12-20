@@ -5,8 +5,12 @@ own key; the hub picks a free provider with quota left, fails over when one hits
 its models, rate and budget. It runs the [LiteLLM proxy](https://docs.litellm.ai/docs/simple_proxy/) (official
 image, pinned by digest) on Cloud Run in Mumbai, with keys and spend in Postgres.
 
+**Private (admin only):** Cloud Run lets in only callers signed in to Google as an allowed identity: you (project
+owner), the deploy, and one identity per app (`hubc-<app>`). The hub then checks the app's own key. Two locks, so a
+leaked app key alone gets nowhere, and only your admin key can make or change app keys.
+
 ```
-apps ──(OpenAI API + app key)──▶ LLM hub on Cloud Run ──▶ Groq · Cerebras · Gemini · OpenRouter (free tiers)
+apps ──(Google sign-in + app key)──▶ private LLM hub on Cloud Run ──▶ Groq · Cerebras · Gemini · OpenRouter (free tiers)
                                    keys, limits, router,        └─▶ Claude (paid, off until a key is given a budget)
                                    failover, usage log ──▶ Postgres (free Supabase project)
 ```
@@ -49,7 +53,7 @@ prompts), Langfuse traces, GitHub Models and a local Ollama model for `hub-priva
 | `scripts/keys.py` | makes and updates app keys from `apps.yaml`; new keys go to Secret Manager, never to the screen |
 | `scripts/usage.py` | usage report: calls, tokens, cost, fallbacks, speed per app, job and provider |
 | `clients/` | one-file clients for apps: `python/hub_client.py`, `typescript/hub.ts` (JSON answers with checks and one retry) |
-| `scripts/gcp/` | one-time Google Cloud setup, and storing secrets |
+| `scripts/gcp/` | one-time Google Cloud setup (incl. one Google identity per app), storing secrets, key files for apps outside Google |
 | `tests/check_config.py` | rules the config must keep (keys from env only, free models cost 0, private stays private) |
 | `tests/smoke_test.py` | against a running hub: mock mode in CI, live mode after each deploy |
 | `tests/client_test.py` | both clients against a running mock hub |

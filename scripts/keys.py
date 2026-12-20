@@ -37,6 +37,15 @@ def gcloud(*args: str, stdin: str | None = None) -> str:
     return out.stdout
 
 
+def google_header(url: str) -> dict[str, str]:
+    """The private hub (Cloud Run) only lets in callers signed in to Google. HUB_ID_TOKEN wins; otherwise, for a
+    run.app address, ask gcloud for the signed-in account's ID token (Cloud Shell: you). Local hubs need none."""
+    token = os.environ.get("HUB_ID_TOKEN")
+    if not token and ".run.app" in url:
+        token = gcloud("auth", "print-identity-token").strip()
+    return {"x-serverless-authorization": f"Bearer {token}"} if token else {}
+
+
 def master_key() -> str:
     return os.environ.get("LITELLM_MASTER_KEY") or gcloud(
         "secrets", "versions", "access", "latest", "--secret", "llm-hub-master-key").strip()
@@ -63,12 +72,15 @@ def store_key(app: str, value: str) -> str:
 class Hub:
     def __init__(self, url: str, key: str):
         self.url, self.key = url.rstrip("/"), key
+        self.google = google_header(url)
 
     def call(self, method: str, path: str, body: dict | None = None):
         req = urllib.request.Request(self.url + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None)
         req.add_header("authorization", f"Bearer {self.key}")
         req.add_header("content-type", "application/json")
+        for name, value in self.google.items():
+            req.add_header(name, value)
         try:
             with urllib.request.urlopen(req, timeout=60) as res:
                 return json.loads(res.read())

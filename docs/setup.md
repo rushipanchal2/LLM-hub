@@ -35,7 +35,9 @@ REPO_ID=<repo id from the PR description> bash scripts/gcp/setup.sh ai-acedemy
 ```
 
 It turns on the needed services, makes an image store `llm-hub`, two service accounts (`llm-hub-deployer` for
-GitHub Actions, `llm-hub-runtime` for the hub), and keyless GitHub sign-in for this repo's `main` branch only.
+GitHub Actions, `llm-hub-runtime` for the hub), one Google identity per app in `apps.yaml` (`hubc-<app>`, the only
+callers the private hub lets in besides you), and keyless GitHub sign-in for this repo's `main` branch and for the
+academy repo's workflows (as `hubc-academy-content` and `hubc-academy-web` only).
 It prints three values: add them in GitHub under **Settings > Secrets and variables > Actions > Variables**
 (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`).
 
@@ -57,10 +59,13 @@ Leave out `llm-hub-anthropic-api-key` until you decide to give an app `hub-premi
 
 ## 5. Deploy
 
-GitHub: **Actions > Deploy to Cloud Run > Run workflow**. It builds the image, deploys `llm-hub`, waits for it to
-answer, then calls every free model name once with a throwaway key. The run's summary shows the hub's address.
+GitHub: **Actions > Deploy to Cloud Run > Run workflow**. It builds the image, deploys `llm-hub` as a private
+service, lets in the deploy and each app's Google identity, checks that a call without Google sign-in is refused,
+then calls every free model name once with a throwaway key. The run's summary shows the hub's address.
 
 ## 6. Make the app keys
+
+In Cloud Shell (the scripts sign in to the private hub as you, with `gcloud auth print-identity-token`):
 
 ```bash
 HUB_URL=https://llm-hub-<number>.asia-south1.run.app python3 scripts/keys.py plan

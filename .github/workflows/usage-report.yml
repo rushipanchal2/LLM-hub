@@ -21,14 +21,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Google ID token for the private hub
+        id: idtoken
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ vars.HUB_URL }}
+          id_token_include_email: true
       - name: Report
         env:
           HUB_URL: ${{ vars.HUB_URL }}
+          HUB_ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
           DAYS: ${{ inputs.days || '7' }}
         run: |
           gcloud config set project "${{ vars.GCP_PROJECT_ID }}" --quiet

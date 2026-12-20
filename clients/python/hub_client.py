@@ -7,6 +7,10 @@
 
 chat_json asks for one JSON object, parses it (also out of code fences or prose), runs your validate function,
 and retries once with a short correction note if either step fails. Prompts are yours: keep them in your app.
+
+The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity. Pass
+id_token= a function that returns one (google_id_token below makes it from a key file or the machine's account),
+or a fixed token for a short script.
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Iterable
 
-__all__ = ["HubClient", "HubError", "extract_json"]
+__all__ = ["HubClient", "HubError", "extract_json", "google_id_token"]
 
 
 class HubError(Exception):
@@ -39,9 +43,27 @@ def extract_json(text: str) -> Any:
     return json.loads(text[start:end + 1])
 
 
+def google_id_token(audience: str, refresh_seconds: int = 300) -> Callable[[], str]:
+    """A function that returns a Google ID token for the hub, cached for a few minutes. Uses the google-auth package
+    (pip install google-auth) and the usual Google credentials: GOOGLE_APPLICATION_CREDENTIALS pointing at the app's
+    key file, or the machine's own account on Google Cloud. audience = the hub's address without /v1."""
+    from google.auth.transport.requests import Request  # imported here so the client works without google-auth
+    from google.oauth2 import id_token as google_oauth_id_token
+
+    cache: dict[str, Any] = {"token": None, "at": 0.0}
+
+    def provider() -> str:
+        if cache["token"] is None or time.time() - cache["at"] > refresh_seconds:
+            cache["token"] = google_oauth_id_token.fetch_id_token(Request(), audience.rstrip("/"))
+            cache["at"] = time.time()
+        return cache["token"]
+
+    return provider
+
+
 class HubClient:
     def __init__(self, base_url: str, api_key: str, *, timeout: float = 150, app_tags: Iterable[str] = (),
-                 retries: int = 1):
+                 retries: int = 1, id_token: str | Callable[[], str] | None = None):
         self.base = base_url.rstrip("/")
         if not self.base.endswith("/v1"):
             self.base += "/v1"
@@ -49,6 +71,7 @@ class HubClient:
         self.timeout = timeout
         self.app_tags = list(app_tags)
         self.retries = retries  # extra tries on 429/5xx/no answer, after a short wait
+        self.id_token = id_token  # Google ID token (or a function returning one) for the private hub
 
     def _post(self, path: str, body: dict) -> dict:
         data = json.dumps(body).encode()
@@ -56,6 +79,10 @@ class HubClient:
             req = urllib.request.Request(self.base + path, data=data, method="POST")
             req.add_header("content-type", "application/json")
             req.add_header("authorization", f"Bearer {self.api_key}")
+            if self.id_token:
+                token = self.id_token() if callable(self.id_token) else self.id_token
+                # Cloud Run checks this header, so Authorization stays free for the hub key.
+                req.add_header("x-serverless-authorization", f"Bearer {token}")
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as res:
                     return json.loads(res.read())

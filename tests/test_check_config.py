@@ -58,6 +58,16 @@ class CheckConfigTest(unittest.TestCase):
         a["apps"]["autodev"]["models"].append("gpt-whatever")
         self.assertTrue(any("unknown models" in e for e in self.errors(apps=a)))
 
+    def test_app_name_fits_google_identity(self):
+        a = copy.deepcopy(self.apps)
+        a["apps"]["a-very-long-application-name-x"] = dict(a["apps"]["autodev"])
+        self.assertTrue(any("30-character" in e for e in self.errors(apps=a)))
+
+    def test_repo_id_must_be_numeric(self):
+        a = copy.deepcopy(self.apps)
+        a["apps"]["autodev"]["github_repo_id"] = "sagebold99-gif/Ai-academy"
+        self.assertTrue(any("numeric" in e for e in self.errors(apps=a)))
+
     def test_prompt_storage_stays_off(self):
         c = copy.deepcopy(self.config)
         c["general_settings"]["store_prompts_in_spend_logs"] = True

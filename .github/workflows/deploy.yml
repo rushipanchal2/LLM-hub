@@ -26,6 +26,8 @@ jobs:
       SERVICE: llm-hub
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
 
       - name: Check settings
         env:
@@ -70,13 +72,14 @@ jobs:
             name="${pair#*=}"
             grep -qx "$name" "$RUNNER_TEMP/secrets.txt" && secrets="${secrets:+$secrets,}${pair%%=*}=$name:latest"
           done
-          # Public address, but every call needs a hub key (LiteLLM checks it). One instance: no Redis needed.
+          # Private: Cloud Run lets in only callers signed in to Google as an allowed identity (granted below), and
+          # LiteLLM then checks the app key. One instance: no Redis needed.
           # Billed only while a request runs; startup CPU boost shortens the cold start.
           # HUB_MIN_INSTANCES=1 keeps one instance warm for live features (no cold start, but it costs money).
           gcloud run deploy "$SERVICE" \
             --image "$IMAGE" --region "$REGION" \
             --service-account "llm-hub-runtime@$PROJECT.iam.gserviceaccount.com" \
-            --allow-unauthenticated --port 4000 \
+            --no-allow-unauthenticated --port 4000 \
             --cpu 1 --memory 2Gi --concurrency 40 --timeout 300 \
             --min-instances "${{ vars.HUB_MIN_INSTANCES || '0' }}" --max-instances 1 --cpu-throttling --cpu-boost \
             --set-env-vars "DISABLE_ADMIN_UI=True" \
@@ -84,20 +87,50 @@ jobs:
           url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
+      - name: Let in the deploy itself and each app's Google identity
+        run: |
+          pip install --quiet "pyyaml==6.0.2"
+          members="serviceAccount:${{ vars.GCP_DEPLOY_SA }}"
+          for app in $(python -c 'import yaml; print(" ".join(yaml.safe_load(open("apps.yaml"))["apps"]))'); do
+            members="$members serviceAccount:hubc-$app@$PROJECT.iam.gserviceaccount.com"
+          done
+          for m in $members; do
+            gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
+              --member "$m" --role roles/run.invoker --quiet >/dev/null
+            echo "Can call the hub: $m"
+          done
+          # Project owners and editors (you) can call it too, with: gcloud auth print-identity-token
+
+      - name: Google ID token for the checks below
+        id: idtoken
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.deploy.outputs.url }}
+          id_token_include_email: true
+
       - name: Hub is up
         run: |
           for i in $(seq 1 24); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${{ steps.deploy.outputs.url }}/health/liveliness" || true)"
-            [ "$code" = 200 ] && { echo "Liveliness OK"; exit 0; }
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+              -H "Authorization: Bearer ${{ steps.idtoken.outputs.id_token }}" \
+              "${{ steps.deploy.outputs.url }}/health/liveliness" || true)"
+            [ "$code" = 200 ] && { echo "Liveliness OK"; break; }
             sleep 5
           done
-          echo "::error::/health/liveliness did not return 200 (last: $code)"; exit 1
+          [ "$code" = 200 ] || { echo "::error::/health/liveliness did not return 200 (last: $code)"; exit 1; }
+          # Private check: without a Google token the hub must refuse.
+          anon="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${{ steps.deploy.outputs.url }}/health/liveliness" || true)"
+          [ "$anon" = 403 ] || [ "$anon" = 401 ] || { echo "::error::The hub answered HTTP $anon without Google sign-in; it should be private"; exit 1; }
+          echo "Private: HTTP $anon without Google sign-in"
 
       - name: Every free model name answers (real providers, a few tiny calls)
         env:
           HUB_URL: ${{ steps.deploy.outputs.url }}
+          HUB_ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
         run: |
           key="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
           echo "::add-mask::$key"
-          pip install --quiet "pyyaml==6.0.2"
           LITELLM_MASTER_KEY="$key" python tests/smoke_test.py --mode live

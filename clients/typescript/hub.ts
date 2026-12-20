@@ -7,6 +7,10 @@
  *
  * chatJson asks for one JSON object, parses it (also out of code fences or prose), runs validate (e.g. a Zod
  * schema's parse), and retries once with a short correction note if either step fails.
+ *
+ * The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity, sent in
+ * X-Serverless-Authorization so Authorization stays free for the hub key. Pass idToken: a function that returns
+ * one (for example from google-auth-library's getIdTokenClient), or a fixed token for a short script.
  */
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -16,6 +20,7 @@ export type HubOptions = {
   timeoutMs?: number; // per attempt; the first call after the hub is idle can take tens of seconds
   retries?: number; // extra tries on 429, 5xx or no answer
   fetchImpl?: typeof fetch;
+  idToken?: string | (() => string | Promise<string>);
 };
 
 export class HubError extends Error {
@@ -46,9 +51,11 @@ export class HubClient {
   private readonly retries: number;
   private readonly doFetch: typeof fetch;
   private readonly apiKey: string;
+  private readonly idToken: HubOptions["idToken"];
 
   constructor(baseUrl: string, apiKey: string, opts: HubOptions = {}) {
     this.apiKey = apiKey;
+    this.idToken = opts.idToken;
     const trimmed = baseUrl.replace(/\/+$/, "");
     this.base = trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
     this.appTags = opts.appTags ?? [];
@@ -61,9 +68,14 @@ export class HubClient {
     let lastError: HubError | undefined;
     for (let attempt = 0; attempt <= this.retries; attempt++) {
       try {
+        const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` };
+        if (this.idToken) {
+          const token = typeof this.idToken === "function" ? await this.idToken() : this.idToken;
+          headers["x-serverless-authorization"] = `Bearer ${token}`;
+        }
         const res = await this.doFetch(`${this.base}${path}`, {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+          headers,
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(this.timeoutMs),
         });

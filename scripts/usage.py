@@ -20,7 +20,7 @@ import urllib.request
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from keys import master_key  # noqa: E402
+from keys import google_header, master_key  # noqa: E402
 
 AUTO_TAG_PREFIXES = ("User-Agent:",)
 
@@ -33,6 +33,8 @@ def fetch_rows(url: str, key: str, start: dt.datetime, end: dt.datetime) -> list
                                         "page": page, "page_size": 1000})
         req = urllib.request.Request(f"{url.rstrip('/')}/spend/logs/v2?{query}")
         req.add_header("authorization", f"Bearer {key}")
+        for name, value in google_header(url).items():
+            req.add_header(name, value)
         with urllib.request.urlopen(req, timeout=120) as res:
             body = json.loads(res.read())
         rows += body.get("data") or []

@@ -28,6 +28,13 @@ CHAT_MODELS = ["hub-fast", "hub-json", "hub-long", "hub-private"]
 FREE_MODELS = CHAT_MODELS + ["hub-embed"]
 
 
+def google_headers() -> dict[str, str]:
+    """The deployed hub is private: Cloud Run checks a Google ID token in X-Serverless-Authorization, so the
+    hub key can stay in Authorization. HUB_ID_TOKEN is that token (the deploy workflow mints it)."""
+    token = os.environ.get("HUB_ID_TOKEN")
+    return {"x-serverless-authorization": f"Bearer {token}"} if token else {}
+
+
 class Hub:
     def __init__(self, url: str, master_key: str):
         self.url = url.rstrip("/")
@@ -35,7 +42,7 @@ class Hub:
 
     def call(self, method: str, path: str, key: str | None, body: dict | None = None, timeout: float = 150):
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(self.url + path, data=data, method=method)
+        req = urllib.request.Request(self.url + path, data=data, method=method, headers=google_headers())
         req.add_header("content-type", "application/json")
         if key:
             req.add_header("authorization", f"Bearer {key}")
@@ -83,7 +90,7 @@ class Hub:
         """Streams a chat answer (server-sent events) and joins the pieces."""
         body = json.dumps({"model": model, "stream": True, "max_tokens": 40,
                            "messages": [{"role": "user", "content": "Say hi in two words."}]}).encode()
-        req = urllib.request.Request(self.url + "/v1/chat/completions", data=body, method="POST")
+        req = urllib.request.Request(self.url + "/v1/chat/completions", data=body, method="POST", headers=google_headers())
         req.add_header("content-type", "application/json")
         req.add_header("authorization", f"Bearer {key}")
         pieces = []
@@ -103,7 +110,7 @@ class Hub:
         """Anthropic Messages format (what the Anthropic SDK sends), for apps like Autodev."""
         req_body = {"model": model, "max_tokens": 40, "messages": [{"role": "user", "content": "Say hi."}]}
         data = json.dumps(req_body).encode()
-        req = urllib.request.Request(self.url + "/v1/messages", data=data, method="POST")
+        req = urllib.request.Request(self.url + "/v1/messages", data=data, method="POST", headers=google_headers())
         req.add_header("content-type", "application/json")
         req.add_header("x-api-key", key)
         req.add_header("anthropic-version", "2023-06-01")
@@ -134,14 +141,20 @@ def content(body) -> str:
         return ""
 
 
-def wait_ready(hub: Hub, seconds: int = 120) -> None:
+def wait_ready(hub: Hub, seconds: int = 300) -> None:
+    """Readiness can say the database is connected before the schema migrations finish, so also wait until the
+    key table answers."""
     deadline = time.time() + seconds
+    last = ""
     while time.time() < deadline:
         status, body = hub.call("GET", "/health/readiness", None, timeout=10)
         if status == 200 and isinstance(body, dict) and body.get("db") == "connected":
-            return
+            status, body = hub.call("GET", "/key/list?size=1", hub.master_key, timeout=30)
+            if status == 200:
+                return
+        last = f"HTTP {status} {str(body)[:200]}"
         time.sleep(3)
-    raise SystemExit("FAIL: hub not ready (readiness with db connected) in time")
+    raise SystemExit(f"FAIL: hub not ready in time (last: {last})")
 
 
 def mock_mode(hub: Hub, r: Results) -> None:

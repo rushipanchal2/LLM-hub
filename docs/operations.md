@@ -4,8 +4,11 @@ Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below me
 
 ## Give a new app a key
 
-1. Add the app to `apps.yaml` (models, `max_budget: 0`, rpm, tpm, tags). CI checks it.
-2. Merge, then in Cloud Shell: `HUB_URL=... python3 scripts/keys.py apply`.
+1. Add the app to `apps.yaml` (models, `max_budget: 0`, rpm, tpm, tags, and `github_repo_id` if it runs in GitHub
+   Actions). CI checks it.
+2. Merge, then in Cloud Shell: `REPO_ID=… bash scripts/gcp/setup.sh ai-acedemy` (makes its Google identity
+   `hubc-<app>`), run the deploy (lets that identity in), then `HUB_URL=... python3 scripts/keys.py apply`.
+   An app outside Google Cloud and GitHub also needs `bash scripts/gcp/caller-key.sh <app>`.
 3. Copy the key into the app's own secret store:
    `gcloud secrets versions access latest --secret llm-hub-key-<app>` (paste it straight into the app's secret).
 
@@ -19,6 +22,15 @@ the same, so the app needs no change.
 1. Store the Anthropic key: `bash scripts/gcp/set-secret.sh llm-hub-anthropic-api-key`, then redeploy.
 2. In `apps.yaml`, add `hub-premium` to that app's models and set its `max_budget` (USD per 30 days).
 3. Merge and run `keys.py apply`. The key is blocked once it spends its budget.
+
+## Who can reach the hub
+
+Only identities with the Cloud Run invoker role on `llm-hub`: project owners and editors (you), the deploy account,
+and each `hubc-<app>`. List them with
+`gcloud run services get-iam-policy llm-hub --region asia-south1`. To shut an app out at once, remove its identity
+there (`gcloud run services remove-iam-policy-binding llm-hub --region asia-south1 --member serviceAccount:hubc-<app>@ai-acedemy.iam.gserviceaccount.com --role roles/run.invoker`)
+and take it out of `apps.yaml`, or the next deploy lets it back in. Every deploy checks that the hub refuses a call
+with no Google sign-in.
 
 ## Revoke or rotate a key
 

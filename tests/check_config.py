@@ -82,8 +82,12 @@ def check(config: dict, apps: dict) -> list[str]:
     if not app_list:
         errors.append("apps.yaml has no apps")
     for app, spec in app_list.items():
-        if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", app):
-            errors.append(f"apps.yaml {app}: name must be lowercase letters, digits and dashes")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,23}[a-z0-9]", app):
+            errors.append(f"apps.yaml {app}: name must be 3 to 25 lowercase letters, digits and dashes "
+                          "(its Google identity hubc-<app> has a 30-character limit)")
+        repo_id = spec.get("github_repo_id")
+        if repo_id is not None and (not isinstance(repo_id, int) or repo_id <= 0):
+            errors.append(f"apps.yaml {app}: github_repo_id must be GitHub's numeric repo id")
         models = set(spec.get("models") or [])
         unknown = models - MODEL_NAMES
         if unknown:
