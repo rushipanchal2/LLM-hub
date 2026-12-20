@@ -82,7 +82,7 @@ jobs:
             --no-allow-unauthenticated --port 4000 \
             --cpu 1 --memory 2Gi --concurrency 40 --timeout 300 \
             --min-instances "${{ vars.HUB_MIN_INSTANCES || '0' }}" --max-instances 1 --cpu-throttling --cpu-boost \
-            --set-env-vars "DISABLE_ADMIN_UI=True" \
+            --set-env-vars "DISABLE_ADMIN_UI=${{ vars.HUB_ADMIN_UI == 'true' && 'False' || 'True' }}" \
             --set-secrets "$secrets" --quiet
           url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
           echo "url=$url" >> "$GITHUB_OUTPUT"
