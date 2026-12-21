@@ -79,7 +79,7 @@ free limits run out long before that.
 
 **https://llm-hub-dashboard.sagebold99.workers.dev**, live since 2026-12-22 on the sagebold99 Cloudflare account
 (Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, migrations 0001 and 0002 applied).
-The form fix and redesign went live on 2026-12-22 (21:37 UTC upload, every secret and variable kept). Without the
+The form fix and redesign went live on 2026-12-22 (20:37 UTC upload, every secret and variable kept). Without the
 secrets in step 3 every page shows "isn't set up yet"; without `CF_ANALYTICS_TOKEN` the usage numbers stay blank.
 
 ## One-time setup (Rishi)
