@@ -96,6 +96,17 @@ class ClientHeadersTest(unittest.TestCase):
         self.assertEqual(json.loads(h["cf-aig-metadata"]), {"tags": "academy,news"})
         self.assertEqual(h["cf-aig-cache-ttl"], "3600")
         self.assertNotIn("cf-aig-skip-cache", h)
+        self.assertTrue(h["user-agent"].startswith("llm-hub-client/"))   # Cloudflare blocks Python-urllib (1010)
+
+    def test_python_cloudflare_compat_address(self):
+        # gateway.ai.cloudflare.com takes the token in cf-aig-authorization and needs no /v1; faked by host name check
+        hub = HubClient(self.url + "/gateway.ai.cloudflare.com/v1/acct123/llm-hub/compat", "cf-app-token",
+                        gateway="llm-hub", retries=0)
+        hub.text("hub-fast", [{"role": "user", "content": "hi"}])
+        call = SEEN[0]
+        self.assertEqual(call["path"], "/gateway.ai.cloudflare.com/v1/acct123/llm-hub/compat/chat/completions")
+        self.assertEqual(call["headers"]["cf-aig-authorization"], "Bearer cf-app-token")
+        self.assertNotIn("authorization", call["headers"])
 
     def test_python_cloudflare_no_cache_by_default(self):
         self.cloudflare_hub().text("hub-private", [{"role": "user", "content": "hi"}])
@@ -131,6 +142,7 @@ class ClientHeadersTest(unittest.TestCase):
         self.assertEqual(embed["headers"]["cf-aig-authorization"], "Bearer cf-app-token")
         self.assertNotIn("authorization", embed["headers"])
         self.assertEqual(embed["headers"]["cf-aig-cache-ttl"], "3600")
+        self.assertTrue(chat["headers"]["user-agent"].startswith("llm-hub-client/"))
 
 
 if __name__ == "__main__":
