@@ -1,0 +1,36 @@
+# The hub on Cloudflare's free AI Gateway. scripts/cloudflare_gateway.py builds these gateways and their routes from
+# this file plus config/config.yaml (which providers answer each model name, in order) and apps.yaml (which app
+# uses which gateway). Nothing secret lives here: provider keys are typed into Cloudflare's dashboard (docs/setup.md).
+#
+# Apps call a model name as a route: model "dynamic/hub-fast" on their gateway. Each route tries the providers of that
+# model name in config.yaml's order, then the names config.yaml falls back to, and stops at the first that answers.
+
+gateways:
+  llm-hub:
+    description: AI Academy, the notification router, Autodev
+    routes: [hub-fast, hub-json, hub-long]
+    logs: true        # counts, tokens, errors and speed; the shared clients ask Cloudflare not to keep prompt text
+    rpm: 120          # all apps on this gateway together; each provider's own free limit still applies
+  llm-hub-private:
+    description: apps with personal data (LinkAgent's resumes and messages)
+    routes: [hub-private]
+    logs: false       # no request log at all
+    rpm: 30
+    private: true     # apps.yaml apps with cache false use this gateway; it never caches
+
+# config.yaml provider prefix -> Cloudflare provider name. A provider missing here is left out of the routes:
+# OpenRouter isn't on the gateway's OpenAI-compatible routes.
+providers:
+  groq: groq
+  cerebras: cerebras
+  gemini: google-ai-studio
+  anthropic: anthropic
+
+model_timeout_ms: 60000   # per provider try; the route then moves to the next provider
+model_retries: 1
+
+# hub-embed is not a route (routes are chat only): the shared clients call Gemini's embedding model through the
+# llm-hub gateway directly. hub-premium (paid Claude) is left out until an app needs it.
+embed:
+  provider: google-ai-studio
+  model: gemini-embedding-001

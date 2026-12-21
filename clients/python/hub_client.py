@@ -8,13 +8,22 @@
 chat_json asks for one JSON object, parses it (also out of code fences or prose), runs your validate function,
 and retries once with a short correction note if either step fails. Prompts are yours: keep them in your app.
 
-The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity. Pass
-id_token= a function that returns one (google_id_token below makes it from a key file or the machine's account),
-or a fixed token for a short script.
+On Cloudflare's AI Gateway (the hub today), pass gateway= and use the gateway's address and an app token:
+
+    hub = HubClient(os.environ["HUB_URL"], os.environ["HUB_KEY"], gateway=os.environ["HUB_GATEWAY"], app_tags=["academy"])
+
+HUB_URL is https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1, HUB_GATEWAY is llm-hub (or
+llm-hub-private), HUB_KEY is the app's Cloudflare token. Model names stay hub-fast, hub-json, ...; the client calls
+them as the gateway's routes (dynamic/hub-fast), sends tags as metadata, asks Cloudflare not to keep prompt text, and
+turns cache=True into Cloudflare's cache header.
+
+For the self-hosted hub on Cloud Run (later), leave gateway out and pass id_token= instead: a function that returns a
+Google ID token (google_id_token below makes it from a key file or the machine's account), or a fixed token.
 """
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -63,22 +72,29 @@ def google_id_token(audience: str, refresh_seconds: int = 300) -> Callable[[], s
 
 class HubClient:
     def __init__(self, base_url: str, api_key: str, *, timeout: float = 150, app_tags: Iterable[str] = (),
-                 retries: int = 1, id_token: str | Callable[[], str] | None = None):
+                 retries: int = 1, id_token: str | Callable[[], str] | None = None, gateway: str | None = None,
+                 cache_ttl: int = 3600, gateway_url: str = "https://gateway.ai.cloudflare.com/v1"):
         self.base = base_url.rstrip("/")
         if not self.base.endswith("/v1"):
             self.base += "/v1"
+        self.gateway = gateway      # Cloudflare AI Gateway id; None for the self-hosted (LiteLLM) hub
+        self.cache_ttl = cache_ttl  # seconds a cached answer is kept, on Cloudflare
+        self.gateway_url = gateway_url.rstrip("/")  # Cloudflare's provider-native address (embeddings)
         self.api_key = api_key
         self.timeout = timeout
         self.app_tags = list(app_tags)
         self.retries = retries  # extra tries on 429/5xx/no answer, after a short wait
         self.id_token = id_token  # Google ID token (or a function returning one) for the private hub
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, headers: dict[str, str] | None = None, url: str | None = None) -> dict:
         data = json.dumps(body).encode()
         for attempt in range(self.retries + 1):
-            req = urllib.request.Request(self.base + path, data=data, method="POST")
+            req = urllib.request.Request(url or self.base + path, data=data, method="POST")
             req.add_header("content-type", "application/json")
-            req.add_header("authorization", f"Bearer {self.api_key}")
+            if url is None:
+                req.add_header("authorization", f"Bearer {self.api_key}")
+            for name, value in (headers or {}).items():
+                req.add_header(name, value)
             if self.id_token:
                 token = self.id_token() if callable(self.id_token) else self.id_token
                 # Cloud Run checks this header, so Authorization stays free for the hub key.
@@ -103,15 +119,29 @@ class HubClient:
     def _tags(self, tags: Iterable[str] | None) -> list[str]:
         return self.app_tags + list(tags or [])
 
+    def _cloudflare_headers(self, tags: list[str], cache: bool) -> dict[str, str]:
+        headers = {"cf-aig-gateway-id": str(self.gateway), "cf-aig-collect-log-payload": "false"}
+        if tags:
+            headers["cf-aig-metadata"] = json.dumps({"tags": ",".join(tags)})
+        if cache:
+            headers["cf-aig-cache-ttl"] = str(self.cache_ttl)
+        else:
+            headers["cf-aig-skip-cache"] = "true"
+        return headers
+
     def chat(self, model: str, messages: list[dict], *, tags: Iterable[str] | None = None, cache: bool = False,
              **params: Any) -> dict:
         """One chat completion; returns the full OpenAI-format response. cache=True lets the hub answer a repeat of
         the same call (same model, messages and params, within an hour) from its cache. Leave it off where a
         repeat should get a new answer, such as a retry after a bad reply or a "write another" button."""
+        all_tags = self._tags(tags)
+        if self.gateway:
+            route = model if model.startswith("dynamic/") else f"dynamic/{model}"
+            return self._post("/chat/completions", {"model": route, "messages": messages, **params},
+                              self._cloudflare_headers(all_tags, cache))
         body = {"model": model, "messages": messages, **params}
         if cache:
             body["cache"] = {"use-cache": True}
-        all_tags = self._tags(tags)
         if all_tags:
             body["metadata"] = {"tags": all_tags}
         return self._post("/chat/completions", body)
@@ -145,6 +175,8 @@ class HubClient:
     def embed(self, texts: list[str], *, model: str = "hub-embed", tags: Iterable[str] | None = None,
               cache: bool = True) -> list[list[float]]:
         """Embeddings; the same texts give the same vectors, so repeats come from the hub's cache by default."""
+        if self.gateway:
+            return self._cloudflare_embed(texts, self._tags(tags), cache)
         body: dict = {"model": model, "input": texts}
         if cache:
             body["cache"] = {"use-cache": True}
@@ -153,3 +185,17 @@ class HubClient:
             body["metadata"] = {"tags": all_tags}
         data = self._post("/embeddings", body)["data"]
         return [row["embedding"] for row in sorted(data, key=lambda r: r["index"])]
+
+    def _cloudflare_embed(self, texts: list[str], tags: list[str], cache: bool) -> list[list[float]]:
+        """Gateway routes are chat only, so embeddings go to Gemini's own API through the same gateway, which adds
+        the stored Gemini key. Model from cloudflare.yaml (embed)."""
+        match = re.search(r"/accounts/([^/]+)/", self.base)
+        if not match:
+            raise HubError(0, "config", "HUB_URL must be the Cloudflare address with the account id")
+        model = "gemini-embedding-001"
+        url = (f"{self.gateway_url}/{match.group(1)}/{self.gateway}/google-ai-studio/v1beta/"
+               f"models/{model}:batchEmbedContents")
+        headers = {"cf-aig-authorization": f"Bearer {self.api_key}", **self._cloudflare_headers(tags, cache)}
+        headers.pop("cf-aig-gateway-id")
+        body = {"requests": [{"model": f"models/{model}", "content": {"parts": [{"text": t}]}} for t in texts]}
+        return [row["values"] for row in self._post("", body, headers, url=url)["embeddings"]]

@@ -1,6 +1,8 @@
+# LATER, on hold: the hub runs on Cloudflare's free AI Gateway now (cloudflare.yaml, docs/setup.md).
+# This deploys the self-hosted LiteLLM hub once Google Cloud billing works (docs/setup-cloud-run.md).
 # Deploys the hub to Cloud Run (Mumbai) on every push to main, and from the Actions tab.
 # Off until the repository variable GCP_PROJECT_ID is set (the job is skipped, not failed).
-# One-time setup: docs/setup.md. Signs in with Workload Identity Federation: no key file, main branch only.
+# One-time setup: docs/setup-cloud-run.md. Signs in with Workload Identity Federation: no key file, main branch only.
 name: Deploy to Cloud Run
 on:
   push:

@@ -1,19 +1,22 @@
 # LLM hub
 
 One OpenAI-compatible API for all my apps. Apps call job-shaped model names (`hub-fast`, `hub-json`, ...) with their
-own key; the hub picks a free provider with quota left, fails over when one hits a limit, and keeps each app inside
-its models, rate and budget. It runs the [LiteLLM proxy](https://docs.litellm.ai/docs/simple_proxy/) (official
-image, pinned by digest) on Cloud Run in Mumbai, with keys and spend in Postgres.
+own token; the hub tries free providers in order and moves on when one fails or hits its limit.
 
-**Private (admin only):** Cloud Run lets in only callers signed in to Google as an allowed identity: you (project
-owner), the deploy, and one identity per app (`hubc-<app>`). The hub then checks the app's own key. Two locks, so a
-leaked app key alone gets nowhere, and only your admin key can make or change app keys.
+**Where it runs now:** Cloudflare's AI Gateway, on Cloudflare's free plan, under the academy's sagebold99 account: no
+server, no database, nothing to keep awake. Two gateways, `llm-hub` and `llm-hub-private` (no logs, no cache), each
+with one route per model name, built from this repo by `scripts/cloudflare_gateway.py`. Setup:
+[docs/setup.md](docs/setup.md). Keep this repo private (step 1 there).
 
 ```
-apps ──(Google sign-in + app key)──▶ private LLM hub on Cloud Run ──▶ Groq · Cerebras · Gemini · OpenRouter (free tiers)
-                                   keys, limits, router,        └─▶ Claude (paid, off until a key is given a budget)
-                                   failover, usage log ──▶ Postgres (free Neon project)
+apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Gemini (free tiers, your keys)
+                                             llm-hub-private ──▶ Groq · Cerebras only
 ```
+
+**Later:** the self-hosted LiteLLM hub in this repo (per-app model lists and budgets, answer cache, paid Claude, usage
+report) still builds and passes CI, ready for Google Cloud Run once billing works
+([docs/setup-cloud-run.md](docs/setup-cloud-run.md)). It needs about 900 MB of memory, so free 512 MB hosts don't
+fit it. The rest of this README describes that self-hosted hub; the model names are the same on both.
 
 | Model name | For | Goes to |
 |---|---|---|
@@ -48,7 +51,10 @@ Left for later, on purpose: Redis for the cache (only if the usage report shows 
 
 | Path | What |
 |---|---|
-| `config/config.yaml` | LiteLLM config: model names, providers, free-tier limits, failover, privacy settings |
+| `cloudflare.yaml` | the Cloudflare gateways: which model names each has, logs, rate limit, provider names |
+| `scripts/cloudflare_gateway.py` | `show`, `plan`, `apply`: builds the gateways and routes from `cloudflare.yaml` + `config/config.yaml` |
+| `tests/cloudflare_smoke.py` | live check: one call per route on a gateway, with an app token |
+| `config/config.yaml` | LiteLLM config (also the provider order for the Cloudflare routes): model names, providers, free-tier limits, failover, privacy settings |
 | `apps.yaml` | one entry per app: models it may call, budget, rpm/tpm, tags |
 | `Dockerfile` | the pinned LiteLLM image plus the config |
 | `scripts/keys.py` | makes and updates app keys from `apps.yaml`; new keys go to Secret Manager, never to the screen |

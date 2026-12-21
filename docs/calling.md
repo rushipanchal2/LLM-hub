@@ -3,6 +3,36 @@
 The hub speaks the OpenAI API. Use any OpenAI client with the hub's address plus `/v1` and the app's own key.
 Ask for a model name from [models.md](models.md), never a provider model. Add a tag per job so usage shows by feature.
 
+## On Cloudflare (the hub today)
+
+Each app has three settings in its own secrets (docs/setup.md, step 6):
+
+```
+HUB_URL=https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1
+HUB_GATEWAY=llm-hub        # llm-hub-private for apps with personal data
+HUB_KEY=<the app's Cloudflare token>
+```
+
+A call names the route as the model, `dynamic/hub-fast`, and carries the token and the gateway:
+
+```bash
+curl "$HUB_URL/chat/completions" \
+  -H "Authorization: Bearer $HUB_KEY" -H "cf-aig-gateway-id: $HUB_GATEWAY" \
+  -H "cf-aig-collect-log-payload: false" -H "Content-Type: application/json" \
+  -d '{"model": "dynamic/hub-json", "response_format": {"type": "json_object"},
+       "messages": [{"role": "user", "content": "Reply with {\"ok\": true}"}]}'
+```
+
+The shared clients do all of this when you pass `gateway=` (Python) or `gateway:` (TypeScript): they turn `hub-fast`
+into `dynamic/hub-fast`, send tags as `cf-aig-metadata`, ask Cloudflare not to keep prompt text, turn `cache=True` into
+`cf-aig-cache-ttl: 3600` (and send `cf-aig-skip-cache` otherwise), and send embeddings to Gemini through the same
+gateway. Embeddings aren't a route: the gateway's routes are chat only.
+
+Errors to expect on Cloudflare: 401 for a wrong or deleted token, 429 when the gateway's rate limit is reached, and
+the last provider's error when every provider of a route failed (the gateway's **Logs** page shows each try).
+
+## On the self-hosted hub (later)
+
 The hub is private, so every call carries two credentials:
 
 | Header | Holds | Checked by |

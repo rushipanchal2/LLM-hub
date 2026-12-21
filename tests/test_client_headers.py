@@ -1,5 +1,6 @@
-"""The private hub needs two credentials on every call: the hub key in Authorization and a Google ID token in
-X-Serverless-Authorization (Cloud Run checks that one). Checks both clients send both, using a local capture server.
+"""Checks the headers and bodies both clients send, using a local capture server: on Cloudflare's AI Gateway (gateway
+mode) and on the self-hosted hub (hub key in Authorization, plus a Google ID token in X-Serverless-Authorization for
+Cloud Run).
 Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import http.server
 import json
@@ -23,7 +24,10 @@ class Capture(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("content-length", 0))
         SEEN.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                      "body": json.loads(self.rfile.read(length))})
-        reply = json.dumps({"choices": [{"message": {"content": "hello"}}]}).encode()
+        if self.path.endswith(":batchEmbedContents"):
+            reply = json.dumps({"embeddings": [{"values": [0.1, 0.2]}, {"values": [0.3, 0.4]}]}).encode()
+        else:
+            reply = json.dumps({"choices": [{"message": {"content": "hello"}}]}).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(reply)))
@@ -71,6 +75,62 @@ class ClientHeadersTest(unittest.TestCase):
         h = SEEN[0]["headers"]
         self.assertEqual(h["authorization"], "Bearer sk-app-key")
         self.assertEqual(h["x-serverless-authorization"], "Bearer google-token-1")
+
+
+    def cloudflare_hub(self):
+        return HubClient(self.url + "/client/v4/accounts/acct123/ai/v1", "cf-app-token", gateway="llm-hub",
+                         app_tags=["academy"], retries=0, gateway_url=self.url + "/gw")
+
+    def test_python_cloudflare_chat(self):
+        hub = self.cloudflare_hub()
+        self.assertEqual(hub.text("hub-fast", [{"role": "user", "content": "hi"}], tags=["news"], cache=True), "hello")
+        call = SEEN[0]
+        h = call["headers"]
+        self.assertEqual(call["path"], "/client/v4/accounts/acct123/ai/v1/chat/completions")
+        self.assertEqual(call["body"]["model"], "dynamic/hub-fast")
+        self.assertNotIn("metadata", call["body"])
+        self.assertNotIn("cache", call["body"])
+        self.assertEqual(h["authorization"], "Bearer cf-app-token")
+        self.assertEqual(h["cf-aig-gateway-id"], "llm-hub")
+        self.assertEqual(h["cf-aig-collect-log-payload"], "false")
+        self.assertEqual(json.loads(h["cf-aig-metadata"]), {"tags": "academy,news"})
+        self.assertEqual(h["cf-aig-cache-ttl"], "3600")
+        self.assertNotIn("cf-aig-skip-cache", h)
+
+    def test_python_cloudflare_no_cache_by_default(self):
+        self.cloudflare_hub().text("hub-private", [{"role": "user", "content": "hi"}])
+        self.assertEqual(SEEN[0]["headers"]["cf-aig-skip-cache"], "true")
+        self.assertNotIn("cf-aig-cache-ttl", SEEN[0]["headers"])
+
+    def test_python_cloudflare_embed(self):
+        vectors = self.cloudflare_hub().embed(["a", "b"])
+        self.assertEqual(vectors, [[0.1, 0.2], [0.3, 0.4]])
+        call = SEEN[0]
+        self.assertEqual(call["path"],
+                         "/gw/acct123/llm-hub/google-ai-studio/v1beta/models/gemini-embedding-001:batchEmbedContents")
+        self.assertEqual(call["headers"]["cf-aig-authorization"], "Bearer cf-app-token")
+        self.assertNotIn("authorization", call["headers"])   # no provider key header, so the stored Gemini key is used
+        self.assertNotIn("cf-aig-gateway-id", call["headers"])
+        self.assertEqual(len(call["body"]["requests"]), 2)
+
+    @unittest.skipUnless(shutil.which("node"), "node 22+ needed for the TypeScript client")
+    def test_typescript_cloudflare(self):
+        out = subprocess.run(["node", "--experimental-strip-types", "--no-warnings",
+                              str(ROOT / "tests" / "client_cloudflare_check.ts")],
+                             env={**os.environ, "HUB_URL": self.url}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-500:])
+        chat, embed = SEEN[0], SEEN[1]
+        self.assertEqual(chat["path"], "/client/v4/accounts/acct123/ai/v1/chat/completions")
+        self.assertEqual(chat["body"]["model"], "dynamic/hub-json")
+        self.assertEqual(chat["headers"]["authorization"], "Bearer cf-app-token")
+        self.assertEqual(chat["headers"]["cf-aig-gateway-id"], "llm-hub")
+        self.assertEqual(chat["headers"]["cf-aig-skip-cache"], "true")
+        self.assertEqual(json.loads(chat["headers"]["cf-aig-metadata"]), {"tags": "academy"})
+        self.assertTrue(embed["path"].endswith("/acct123/llm-hub/google-ai-studio/v1beta/models/"
+                                               "gemini-embedding-001:batchEmbedContents"))
+        self.assertEqual(embed["headers"]["cf-aig-authorization"], "Bearer cf-app-token")
+        self.assertNotIn("authorization", embed["headers"])
+        self.assertEqual(embed["headers"]["cf-aig-cache-ttl"], "3600")
 
 
 if __name__ == "__main__":

@@ -8,9 +8,17 @@
  * chatJson asks for one JSON object, parses it (also out of code fences or prose), runs validate (e.g. a Zod
  * schema's parse), and retries once with a short correction note if either step fails.
  *
- * The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity, sent in
- * X-Serverless-Authorization so Authorization stays free for the hub key. Pass idToken: a function that returns
- * one (for example from google-auth-library's getIdTokenClient), or a fixed token for a short script.
+ * On Cloudflare's AI Gateway (the hub today), pass gateway with the gateway's address and an app token:
+ *
+ *   const hub = new HubClient(process.env.HUB_URL!, process.env.HUB_KEY!, { gateway: process.env.HUB_GATEWAY, appTags: ["academy"] });
+ *
+ * HUB_URL is https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1, HUB_GATEWAY is llm-hub (or
+ * llm-hub-private), HUB_KEY is the app's Cloudflare token. Model names stay hub-fast, hub-json, ...; the client calls
+ * them as the gateway's routes (dynamic/hub-fast), sends tags as metadata, asks Cloudflare not to keep prompt text,
+ * and turns cache: true into Cloudflare's cache header.
+ *
+ * For the self-hosted hub on Cloud Run (later), leave gateway out and pass idToken: a function returning a Google ID
+ * token (sent in X-Serverless-Authorization so Authorization stays free for the hub key), or a fixed token.
  */
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -21,6 +29,9 @@ export type HubOptions = {
   retries?: number; // extra tries on 429, 5xx or no answer
   fetchImpl?: typeof fetch;
   idToken?: string | (() => string | Promise<string>);
+  gateway?: string; // Cloudflare AI Gateway id (llm-hub); leave out for the self-hosted hub
+  cacheTtl?: number; // seconds a cached answer is kept, on Cloudflare (default 3600)
+  gatewayUrl?: string; // Cloudflare's provider-native address, for embeddings (default https://gateway.ai.cloudflare.com/v1)
 };
 
 export class HubError extends Error {
@@ -52,10 +63,16 @@ export class HubClient {
   private readonly doFetch: typeof fetch;
   private readonly apiKey: string;
   private readonly idToken: HubOptions["idToken"];
+  private readonly gateway?: string;
+  private readonly cacheTtl: number;
+  private readonly gatewayUrl: string;
 
   constructor(baseUrl: string, apiKey: string, opts: HubOptions = {}) {
     this.apiKey = apiKey;
     this.idToken = opts.idToken;
+    this.gateway = opts.gateway || undefined;
+    this.cacheTtl = opts.cacheTtl ?? 3600;
+    this.gatewayUrl = (opts.gatewayUrl ?? "https://gateway.ai.cloudflare.com/v1").replace(/\/+$/, "");
     const trimmed = baseUrl.replace(/\/+$/, "");
     this.base = trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
     this.appTags = opts.appTags ?? [];
@@ -64,16 +81,20 @@ export class HubClient {
     this.doFetch = opts.fetchImpl ?? fetch;
   }
 
-  private async post(path: string, body: unknown): Promise<any> {
+  private async post(path: string, body: unknown, extra: Record<string, string> = {}, url?: string): Promise<any> {
     let lastError: HubError | undefined;
     for (let attempt = 0; attempt <= this.retries; attempt++) {
       try {
-        const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` };
+        const headers: Record<string, string> = {
+          "content-type": "application/json",
+          ...(url ? {} : { authorization: `Bearer ${this.apiKey}` }),
+          ...extra,
+        };
         if (this.idToken) {
           const token = typeof this.idToken === "function" ? await this.idToken() : this.idToken;
           headers["x-serverless-authorization"] = `Bearer ${token}`;
         }
-        const res = await this.doFetch(`${this.base}${path}`, {
+        const res = await this.doFetch(url ?? `${this.base}${path}`, {
           method: "POST",
           headers,
           body: JSON.stringify(body),
@@ -104,12 +125,25 @@ export class HubClient {
     return [...this.appTags, ...(extra ?? [])];
   }
 
+  private cloudflareHeaders(tags: string[], cache: boolean): Record<string, string> {
+    return {
+      "cf-aig-gateway-id": String(this.gateway),
+      "cf-aig-collect-log-payload": "false",
+      ...(tags.length ? { "cf-aig-metadata": JSON.stringify({ tags: tags.join(",") }) } : {}),
+      ...(cache ? { "cf-aig-cache-ttl": String(this.cacheTtl) } : { "cf-aig-skip-cache": "true" }),
+    };
+  }
+
   /** One chat completion; returns the full OpenAI-format response. cache: true lets the hub answer a repeat of the
    * same call (same model, messages and params, within an hour) from its cache. Leave it off where a repeat should
    * get a new answer, such as a retry after a bad reply or a "write another" button. */
   async chat(model: string, messages: ChatMessage[], params: Record<string, unknown> & { tags?: string[]; cache?: boolean } = {}) {
     const { tags, cache, ...rest } = params;
     const all = this.tags(tags);
+    if (this.gateway) {
+      const route = model.startsWith("dynamic/") ? model : `dynamic/${model}`;
+      return this.post("/chat/completions", { model: route, messages, ...rest }, this.cloudflareHeaders(all, Boolean(cache)));
+    }
     return this.post("/chat/completions", {
       model,
       messages,
@@ -160,6 +194,7 @@ export class HubClient {
   /** Embeddings; the same texts give the same vectors, so repeats come from the hub's cache unless cache: false. */
   async embed(texts: string[], opts: { model?: string; tags?: string[]; cache?: boolean } = {}): Promise<number[][]> {
     const all = this.tags(opts.tags);
+    if (this.gateway) return this.cloudflareEmbed(texts, all, opts.cache !== false);
     const body = await this.post("/embeddings", {
       model: opts.model ?? "hub-embed",
       input: texts,
@@ -167,5 +202,22 @@ export class HubClient {
       ...(opts.cache === false ? {} : { cache: { "use-cache": true } }),
     });
     return [...body.data].sort((a: any, b: any) => a.index - b.index).map((row: any) => row.embedding);
+  }
+
+  /** Gateway routes are chat only, so embeddings go to Gemini's own API through the same gateway, which adds the
+   * stored Gemini key. Model from cloudflare.yaml (embed). */
+  private async cloudflareEmbed(texts: string[], tags: string[], cache: boolean): Promise<number[][]> {
+    const account = /\/accounts\/([^/]+)\//.exec(this.base)?.[1];
+    if (!account) throw new HubError(0, "config", "HUB_URL must be the Cloudflare address with the account id");
+    const model = "gemini-embedding-001";
+    const url = `${this.gatewayUrl}/${account}/${this.gateway}/google-ai-studio/v1beta/models/${model}:batchEmbedContents`;
+    const { "cf-aig-gateway-id": _drop, ...headers } = this.cloudflareHeaders(tags, cache);
+    const body = await this.post(
+      "",
+      { requests: texts.map((text) => ({ model: `models/${model}`, content: { parts: [{ text }] } })) },
+      { "cf-aig-authorization": `Bearer ${this.apiKey}`, ...headers },
+      url,
+    );
+    return body.embeddings.map((row: any) => row.values);
   }
 }

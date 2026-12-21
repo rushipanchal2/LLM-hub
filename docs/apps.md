@@ -1,5 +1,15 @@
 # Moving each app onto the hub
 
+**On Cloudflare (now):** each app gets `HUB_URL`, `HUB_GATEWAY` and its own `HUB_KEY` token (docs/setup.md, step 6)
+and calls the same model names through the shared clients with `gateway=` set (docs/calling.md). LinkAgent uses
+`llm-hub-private`; the others use `llm-hub`. Skip every Google sign-in step below (`hubc-<app>`, `caller-key.sh`,
+`X-Serverless-Authorization`, `CONTENT_LLM_HUB_SA`): those are for the self-hosted hub on Cloud Run. An app that uses
+an OpenAI SDK directly sets the base URL to `HUB_URL`, the key to `HUB_KEY`, a default header
+`cf-aig-gateway-id: <gateway>`, and the model to `dynamic/hub-json` (for example). Autodev's Anthropic SDK path
+(`/v1/messages`) doesn't reach the routes; give it the OpenAI-format client instead.
+
+The rest of this page was written for the self-hosted hub.
+
 Every app keeps its prompts and its own parsing; only the endpoint, key and model name change, plus Google sign-in,
 because the hub is private. Each app's key is in Secret Manager as `llm-hub-key-<app>` once `scripts/keys.py apply`
 has run (docs/setup.md, step 6), and each app has a Google identity `hubc-<app>` that the hub lets in.
