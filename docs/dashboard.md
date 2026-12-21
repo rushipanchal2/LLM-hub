@@ -78,12 +78,13 @@ free limits run out long before that.
 ## Where it runs
 
 **https://llm-hub-dashboard.sagebold99.workers.dev**, live since 2026-12-22 on the sagebold99 Cloudflare account
-(Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, schema from `migrations/0001_init.sql`).
-Until the secrets in step 3 are in, every page shows "isn't set up yet" and nobody can sign in.
+(Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, migrations 0001 and 0002 applied).
+The form fix and redesign went live on 2026-12-22 (21:37 UTC upload, every secret and variable kept). Without the
+secrets in step 3 every page shows "isn't set up yet"; without `CF_ANALYTICS_TOKEN` the usage numbers stay blank.
 
 ## One-time setup (Rishi)
 
-Steps 1 and 4 below are done. Never paste a secret into a chat, an issue or a file in this repo: secrets go into
+Step 1 is done; in step 3 everything but `CF_ANALYTICS_TOKEN` and the optional `HUB_PRIVATE_TOKEN` is in. Never paste a secret into a chat, an issue or a file in this repo: secrets go into
 Cloudflare's dashboard or a hidden prompt (`wrangler secret put`).
 
 ### 1. Address and database (done 2026-12-22)
@@ -112,12 +113,12 @@ In [Google Cloud console](https://console.cloud.google.com), signed in as sagebo
 | Name | Value |
 |---|---|
 | `CF_ACCOUNT_ID` | the Cloudflare account id (set 2026-12-22) |
-| `GOOGLE_CLIENT_ID` | from step 2 |
-| `GOOGLE_CLIENT_SECRET` | from step 2 |
+| `GOOGLE_CLIENT_ID` | from step 2 (set 2026-12-22) |
+| `GOOGLE_CLIENT_SECRET` | from step 2 (set 2026-12-22 as plain text: switch it to type Secret) |
 | `SESSION_SECRET` | any long random text, 32+ characters (set 2026-12-22, made at random inside Cloudflare) |
 | `ADMIN_EMAILS` | `sagebold99@gmail.com` (set 2026-12-22; comma separated if more) |
 | `CF_ANALYTICS_TOKEN` | token from 3.2 |
-| `HUB_TOKEN` | `dashboard` token on llm-hub, from 3.1 |
+| `HUB_TOKEN` | `dashboard` token on llm-hub, from 3.1 (set 2026-12-22 as plain text: switch it to type Secret) |
 | `HUB_PRIVATE_TOKEN` | optional: `dashboard` token on llm-hub-private |
 
 Saving a secret redeploys the Worker. Open the address, sign in with an `ADMIN_EMAILS` account, and add people on
