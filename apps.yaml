@@ -1,5 +1,5 @@
 # One hub key per app. scripts/keys.py creates any key that's missing and keeps limits in step with this file.
-# Keys are stored in Secret Manager as llm-hub-key-<app>; their values are never printed.
+# New keys are saved as files in ~/llm-hub-keys (Secret Manager on Cloud Run, later); their values are never printed.
 #
 #   models        model names the app may call (config/config.yaml)
 #   max_budget    USD per budget_duration. Free models are priced at 0 in config.yaml, so a $0 key can use them all
@@ -8,12 +8,11 @@
 #   tags          default tags; apps add their own per call (metadata.tags), e.g. news-summary, tutor-answer
 #   cache         false switches the hub's answer cache off for this key: nothing it sends is stored or reused.
 #                 Required for apps on hub-private. Default true (same request within an hour = stored answer).
-#   github_repo_id  optional: GitHub's numeric id of a repo whose Actions (main branch) may sign in to Google as this
-#                 app to reach the private hub, with no key file. Apps elsewhere use a key file (docs/apps.md).
+#   github_repo_id  optional, Cloud Run only: GitHub's numeric id of a repo whose Actions (main branch) may sign in to
+#                 Google as this app, with no key file. Unused on Render.
 #
-# The hub is private: Cloud Run only lets in callers signed in to Google as an allowed identity, and LiteLLM then
-# checks the app key. Each app gets its own Google identity, hubc-<app>@<project>.iam.gserviceaccount.com, made by
-# scripts/gcp/setup.sh and allowed in by every deploy. App names are at most 25 characters for that reason.
+# On Render (now) the app key is the lock. On Cloud Run (later) Google sign-in comes first: each app then gets its own
+# Google identity, hubc-<app>@<project>.iam.gserviceaccount.com, so app names stay at most 25 characters.
 #
 # hub-premium (paid) is in no app's list yet. To turn it on for an app: add it to that app's models, set its
 # max_budget, run scripts/keys.py apply.

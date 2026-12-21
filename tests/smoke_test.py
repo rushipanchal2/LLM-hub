@@ -2,7 +2,7 @@
 """Smoke test for a running hub. Standard library only, plus PyYAML to read apps.yaml.
 
   HUB_URL=http://127.0.0.1:4000 LITELLM_MASTER_KEY=sk-... python3 tests/smoke_test.py --mode mock
-  HUB_URL=https://llm-hub-....run.app LITELLM_MASTER_KEY=sk-... python3 tests/smoke_test.py --mode live
+  HUB_URL=https://llm-hub-....onrender.com python3 tests/smoke_test.py --mode live   # asks for the admin key
 
 mock: against the CI copy made by tests/make_test_config.py. Makes a throwaway key per app in apps.yaml and checks
       each app reaches exactly its models, hub-json answers JSON, a key can't call a model it isn't given, and a
@@ -29,8 +29,8 @@ FREE_MODELS = CHAT_MODELS + ["hub-embed"]
 
 
 def google_headers() -> dict[str, str]:
-    """The deployed hub is private: Cloud Run checks a Google ID token in X-Serverless-Authorization, so the
-    hub key can stay in Authorization. HUB_ID_TOKEN is that token (the deploy workflow mints it)."""
+    """Only for a hub on Cloud Run (later): Cloud Run checks a Google ID token in X-Serverless-Authorization, so the
+    hub key can stay in Authorization. HUB_ID_TOKEN is that token. A hub on Render needs none."""
     token = os.environ.get("HUB_ID_TOKEN")
     return {"x-serverless-authorization": f"Bearer {token}"} if token else {}
 
@@ -157,7 +157,7 @@ def content(body) -> str:
         return ""
 
 
-def wait_ready(hub: Hub, seconds: int = 300) -> None:
+def wait_ready(hub: Hub, seconds: int = 420) -> None:
     """Readiness can say the database is connected before the schema migrations finish, so also wait until the
     key table answers."""
     deadline = time.time() + seconds
@@ -265,6 +265,9 @@ def main() -> int:
     args = p.parse_args()
     url = os.environ.get("HUB_URL", "http://127.0.0.1:4000")
     master = os.environ.get("LITELLM_MASTER_KEY")
+    if not master and sys.stdin.isatty():
+        import getpass
+        master = getpass.getpass("Hub admin key (hidden): ").strip()
     if not master:
         print("FAIL: set LITELLM_MASTER_KEY")
         return 1

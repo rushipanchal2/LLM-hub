@@ -8,9 +8,9 @@
 chat_json asks for one JSON object, parses it (also out of code fences or prose), runs your validate function,
 and retries once with a short correction note if either step fails. Prompts are yours: keep them in your app.
 
-The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity. Pass
-id_token= a function that returns one (google_id_token below makes it from a key file or the machine's account),
-or a fixed token for a short script.
+The hub key is all a call needs on Render. Only if the hub moves to Cloud Run (private, later) does every call also
+need a Google ID token: pass id_token= a function that returns one (google_id_token below makes it from a key file or
+the machine's account), or a fixed token for a short script.
 """
 from __future__ import annotations
 

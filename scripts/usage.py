@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Usage report: calls, tokens, cost, fallbacks, cache hits and speed per app, per job tag and per provider model.
 
-  HUB_URL=https://llm-hub-....run.app python3 scripts/usage.py --days 7          # Markdown to the screen
+  HUB_URL=https://llm-hub-....onrender.com python3 scripts/usage.py --days 7     # Markdown to the screen
   HUB_URL=... python3 scripts/usage.py --days 7 --json > usage.json               # for other tools
 
-Reads the hub's spend log with the admin key (Secret Manager llm-hub-master-key, or LITELLM_MASTER_KEY).
+Reads the hub's spend log with the admin key (LITELLM_MASTER_KEY, Secret Manager on Cloud Run, or a hidden prompt).
 Counts successful calls only: provider errors go to Cloud Logging, not the spend log (disable_error_logs).
 Never prints prompts or answers (the hub doesn't store them)."""
 from __future__ import annotations

@@ -1,6 +1,7 @@
 # Weekly usage report: calls, tokens, cost, fallbacks and speed per app, job and provider.
 # Mondays 09:00 India time, and from the Actions tab. Shows on the run's summary page.
-# Off until the repository variable HUB_URL is set (after the first deploy, docs/setup.md step 6).
+# Off until the repository variable HUB_URL is set (docs/setup.md, step 7). For the hub on Render it also needs the
+# repository secret HUB_MASTER_KEY; on Cloud Run (later) the admin key comes from Secret Manager instead.
 name: Usage report
 on:
   schedule:
@@ -17,18 +18,21 @@ permissions:
 
 jobs:
   report:
-    if: vars.HUB_URL != '' && vars.GCP_PROJECT_ID != ''
+    if: vars.HUB_URL != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - uses: google-github-actions/auth@v2
+      - if: vars.GCP_PROJECT_ID != ''
+        uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: Google ID token for the private hub
+      - if: vars.GCP_PROJECT_ID != ''
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Google ID token for the private hub (Cloud Run only)
+        if: vars.GCP_PROJECT_ID != ''
         id: idtoken
         uses: google-github-actions/auth@v2
         with:
@@ -42,9 +46,16 @@ jobs:
           HUB_URL: ${{ vars.HUB_URL }}
           HUB_ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
           DAYS: ${{ inputs.days || '7' }}
+          RENDER_KEY: ${{ secrets.HUB_MASTER_KEY }}
+          GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
         run: |
-          gcloud config set project "${{ vars.GCP_PROJECT_ID }}" --quiet
-          key="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
+          if [ -n "$GCP_PROJECT" ]; then
+            gcloud config set project "$GCP_PROJECT" --quiet
+            key="$(gcloud secrets versions access latest --secret llm-hub-master-key)"
+          else
+            key="$RENDER_KEY"
+          fi
+          [ -n "$key" ] || { echo "::error::Add the repository secret HUB_MASTER_KEY (docs/setup.md, step 7)"; exit 1; }
           echo "::add-mask::$key"
           pip install --quiet "pyyaml==6.0.2"
           LITELLM_MASTER_KEY="$key" python scripts/usage.py --days "$DAYS" >> "$GITHUB_STEP_SUMMARY"

@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Keeps the hub's app keys in step with apps.yaml. Run it in Cloud Shell (or anywhere gcloud is signed in):
+"""Keeps the hub's app keys in step with apps.yaml. Run it on your own computer (or in Cloud Shell for Cloud Run):
 
-  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py plan     # show what would change
-  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py apply    # make it so
-  HUB_URL=https://llm-hub-....run.app python3 scripts/keys.py revoke academy-web
+  HUB_URL=https://llm-hub-....onrender.com python3 scripts/keys.py plan     # show what would change
+  HUB_URL=https://llm-hub-....onrender.com python3 scripts/keys.py apply    # make it so
+  HUB_URL=https://llm-hub-....onrender.com python3 scripts/keys.py revoke academy-web
 
 - Each app's key has the alias app:<name>. A missing key is created; an existing one gets apps.yaml's models,
   budget and limits. A key for an app no longer in apps.yaml is reported, never deleted by apply.
-- A new key's value goes straight into Secret Manager as llm-hub-key-<name>. It is never printed.
-  Copy it into the app with: gcloud secrets versions access latest --secret llm-hub-key-<name>
-- The admin (master) key is read from Secret Manager (llm-hub-master-key), or from LITELLM_MASTER_KEY if set.
-- KEY_STORE=dir:/some/folder writes new keys to files there instead of Secret Manager (for local tests).
+- A new key's value is never printed. Where it goes (KEY_STORE):
+    dir:/some/folder  one file per app, llm-hub-key-<name>, readable only by you. The default for a hub that is
+                      not on Cloud Run is dir:~/llm-hub-keys. Copy each key into its app's secrets, then delete it.
+    secret-manager    Google Secret Manager as llm-hub-key-<name>; the default for a Cloud Run (run.app) hub.
+- The admin (master) key comes from LITELLM_MASTER_KEY if set, else Secret Manager (llm-hub-master-key) for a
+  Cloud Run hub, else a hidden prompt (nothing shows as you paste it).
 Needs PyYAML (preinstalled in Cloud Shell)."""
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import pathlib
@@ -46,17 +49,31 @@ def google_header(url: str) -> dict[str, str]:
     return {"x-serverless-authorization": f"Bearer {token}"} if token else {}
 
 
+def on_cloud_run() -> bool:
+    return ".run.app" in os.environ.get("HUB_URL", "")
+
+
 def master_key() -> str:
-    return os.environ.get("LITELLM_MASTER_KEY") or gcloud(
-        "secrets", "versions", "access", "latest", "--secret", "llm-hub-master-key").strip()
+    key = os.environ.get("LITELLM_MASTER_KEY")
+    if key:
+        return key
+    if on_cloud_run():
+        return gcloud("secrets", "versions", "access", "latest", "--secret", "llm-hub-master-key").strip()
+    if not sys.stdin.isatty():
+        raise SystemExit("Set LITELLM_MASTER_KEY (the hub's admin key).")
+    key = getpass.getpass("Hub admin key (hidden): ").strip()
+    if not key:
+        raise SystemExit("No admin key given.")
+    return key
 
 
 def store_key(app: str, value: str) -> str:
-    store = os.environ.get("KEY_STORE", "secret-manager")
+    store = os.environ.get("KEY_STORE") or ("secret-manager" if on_cloud_run() else "dir:~/llm-hub-keys")
     name = SECRET_PREFIX + app
     if store.startswith("dir:"):
-        folder = pathlib.Path(store[4:])
+        folder = pathlib.Path(store[4:]).expanduser()
         folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)
         path = folder / name
         path.write_text(value)
         path.chmod(0o600)

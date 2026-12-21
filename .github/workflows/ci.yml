@@ -25,9 +25,15 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_*.py' -v
 
   hub:
-    name: Hub smoke test (mock providers)
+    name: Hub smoke test (mock providers, ${{ matrix.size }})
     runs-on: ubuntu-latest
     needs: config
+    strategy:
+      fail-fast: false
+      matrix:
+        # render-free: the same limits as Render's free instance (512 MB, no swap, 0.1 CPU), so a LiteLLM upgrade
+        # or config change that no longer fits shows up here before it reaches the live hub.
+        size: [unlimited, render-free]
     services:
       postgres:
         image: postgres:16-alpine
@@ -53,11 +59,28 @@ jobs:
         run: |
           python tests/fake_provider.py 8099 &   # answers hub-fast and hub-private, so the cache can be tested
           python tests/make_test_config.py "$RUNNER_TEMP/test-config.yaml"
-          docker run -d --name hub --network host \
+          limits=""
+          [ "${{ matrix.size }}" = render-free ] && limits="--memory 512m --memory-swap 512m --cpus 0.1"
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          docker run -d --name hub --network host $limits \
             -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
             -e DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/litellm" \
-            -e LITELLM_MASTER_KEY \
+            -e LITELLM_MASTER_KEY -e LITELLM_LOG=ERROR \
             llm-hub:ci
+          # Peak memory, sampled every 2 s while the tests run.
+          ( while docker inspect hub >/dev/null 2>&1; do
+              docker stats --no-stream --format '{{.MemUsage}}' hub 2>/dev/null | cut -d/ -f1 >> "$RUNNER_TEMP/mem.txt"
+              sleep 2
+            done ) &
+      - name: Time to ready
+        run: |
+          python - <<'PY'
+          import os, sys, time, urllib.request
+          sys.path.insert(0, "tests")
+          from smoke_test import Hub, wait_ready
+          wait_ready(Hub(os.environ["HUB_URL"], os.environ["LITELLM_MASTER_KEY"]))
+          PY
+          echo "Ready $(( $(date +%s) - STARTED )) s after start (${{ matrix.size }})" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Every app reaches exactly its models, hub-long fails over, and the cache works
         run: python tests/smoke_test.py --mode mock
       - name: Shared Python and TypeScript clients work against the hub
@@ -75,6 +98,22 @@ jobs:
           python scripts/keys.py plan | tee "$RUNNER_TEMP/plan.txt"
           if grep -vq '^= ' "$RUNNER_TEMP/plan.txt"; then echo "::error::apply left differences"; exit 1; fi
           python scripts/keys.py revoke academy-web
+      - name: Memory stayed inside the limit
+        if: always()
+        run: |
+          python - "$RUNNER_TEMP/mem.txt" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, sys
+          units = {"B": 1 / 2**20, "KiB": 1 / 1024, "MiB": 1, "GiB": 1024}
+          peak = 0.0
+          for line in open(sys.argv[1]):
+              m = re.match(r"\s*([\d.]+)\s*([KMG]?i?B)", line)
+              if m:
+                  peak = max(peak, float(m.group(1)) * units[m.group(2)])
+          print(f"Peak memory {peak:.0f} MiB")
+          PY
+          oom="$(docker inspect hub --format '{{.State.OOMKilled}} {{.RestartCount}} {{.State.Running}}')"
+          echo "OOM-killed, restarts, running: $oom" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$oom" in true*) echo "::error::The hub ran out of memory (${{ matrix.size }})"; exit 1;; esac
       - name: Hub log on failure
         if: failure()
         run: docker logs hub 2>&1 | tail -200

@@ -8,9 +8,9 @@
  * chatJson asks for one JSON object, parses it (also out of code fences or prose), runs validate (e.g. a Zod
  * schema's parse), and retries once with a short correction note if either step fails.
  *
- * The hub is private (Cloud Run): every call also needs a Google ID token for the app's Google identity, sent in
- * X-Serverless-Authorization so Authorization stays free for the hub key. Pass idToken: a function that returns
- * one (for example from google-auth-library's getIdTokenClient), or a fixed token for a short script.
+ * The hub key is all a call needs on Render. Only if the hub moves to Cloud Run (private, later) does every call also
+ * need a Google ID token, sent in X-Serverless-Authorization so Authorization stays free for the hub key. Pass idToken:
+ * a function that returns one (for example from google-auth-library's getIdTokenClient), or a fixed token.
  */
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };

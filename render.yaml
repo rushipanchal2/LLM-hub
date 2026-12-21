@@ -1,0 +1,35 @@
+# Render Blueprint for the hub: one free web service in Singapore (nearest Render region to Mumbai).
+# Render reads this file when you create the Blueprint (docs/setup.md, step 4) and on every push to main.
+# Free plan: 512 MB RAM, 0.1 CPU, sleeps after 15 idle minutes, about a minute to wake. No card needed.
+# Secrets are never written here: every `sync: false` value is typed once into Render's form.
+services:
+  - type: web
+    name: llm-hub
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/liveliness
+    autoDeployTrigger: checksPass     # deploy a push to main only after CI passes on it
+    envVars:
+      - key: PORT                     # the Dockerfile serves on 4000; tells Render where to send traffic
+        value: "4000"
+      - key: DISABLE_ADMIN_UI         # apps only use the API; see docs/operations.md to switch it on for a test
+        value: "True"
+      - key: LITELLM_LOG              # errors only: keeps memory and logs small on the free instance
+        value: ERROR
+      - key: LITELLM_MASTER_KEY       # admin key: must start with sk- (docs/setup.md, step 3)
+        sync: false
+      - key: DATABASE_URL             # Neon, direct connection (not pooled), docs/setup.md step 2
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CEREBRAS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Later, only when an app is given hub-premium: add ANTHROPIC_API_KEY in Render's Environment tab.
+      # Optional: REDIS_URL for a cache that survives restarts (docs/operations.md).

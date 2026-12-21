@@ -5,7 +5,8 @@ FROM ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662
 
 COPY config/config.yaml /app/config.yaml
 
-# Cloud Run sends traffic to port 4000 (set in the deploy). Admin UI off; apps only use the API.
+# Serves on port 4000: Render (render.yaml sets PORT=4000) and Cloud Run (set in its deploy) send traffic there.
+# One worker keeps memory inside Render's free 512 MB (CI checks it). Admin UI off; apps only use the API.
 ENV DISABLE_ADMIN_UI=True
 EXPOSE 4000
 CMD ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]

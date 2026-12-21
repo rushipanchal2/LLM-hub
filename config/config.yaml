@@ -113,12 +113,12 @@ litellm_settings:
   request_timeout: 120         # seconds; course drafts on Gemini can be slow
   drop_params: true            # a provider that lacks a param (e.g. seed) ignores it instead of failing
   turn_off_message_logging: true   # callbacks get usage and cost, never prompt or answer text
-  json_logs: true              # one JSON line per log entry, readable in Cloud Logging
+  json_logs: true              # one JSON line per log entry, readable in Render's Logs tab
   # Cache: a call that opts in with "cache": {"use-cache": true} and repeats an earlier one (same model name,
   # messages and parameters) within an hour gets the stored answer back, with no provider call and no use of a
   # free quota. Opt-in, because an app that asks again after a bad answer, or to get a new variation, must reach
   # the model. The shared clients opt in for embeddings by default and for chat with cache=True.
-  # In memory on the hub's one instance: free, and emptied when Cloud Run stops the instance after a quiet spell.
+  # In memory on the hub's one instance: free, and emptied when the hub sleeps after a quiet spell or restarts.
   # To keep it across restarts, switch to Redis (docs/operations.md). Keys of private-data apps can never use
   # the cache (apps.yaml, cache: false).
   cache: true
@@ -150,7 +150,7 @@ general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY   # admin key; apps get their own keys (apps.yaml)
   database_url: os.environ/DATABASE_URL       # Postgres for keys, budgets and spend
   proxy_batch_write_at: 60                    # write spend once a minute, not per call
-  database_connection_pool_limit: 5           # one instance, one worker, small Supabase plan
-  disable_error_logs: true                    # provider errors go to Cloud Logging, not the spend table
+  database_connection_pool_limit: 5           # one instance, one worker, small free Neon database
+  disable_error_logs: true                    # provider errors go to the service logs, not the spend table
   store_model_in_db: false                    # models come from this file only
   store_prompts_in_spend_logs: false          # never store prompts or answers

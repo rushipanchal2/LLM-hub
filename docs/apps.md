@@ -1,13 +1,12 @@
 # Moving each app onto the hub
 
-Every app keeps its prompts and its own parsing; only the endpoint, key and model name change, plus Google sign-in,
-because the hub is private. Each app's key is in Secret Manager as `llm-hub-key-<app>` once `scripts/keys.py apply`
-has run (docs/setup.md, step 6), and each app has a Google identity `hubc-<app>` that the hub lets in.
+Every app keeps its prompts and its own parsing; only the endpoint, key and model name change. Each app gets
+`HUB_URL` (the hub's address) and `HUB_KEY` (its own key, from `scripts/keys.py apply`, docs/setup.md step 6) in its
+own secrets.
 
-| App | Signs in to Google with |
-|---|---|
-| AI Academy | GitHub Actions, no key file (`github_repo_id` in apps.yaml) |
-| LinkAgent (Oracle VM), the router, Autodev | a key file: `bash scripts/gcp/caller-key.sh <app>` in Cloud Shell, copied to the app's machine, `GOOGLE_APPLICATION_CREDENTIALS` set to its path. When you run Autodev yourself, `gcloud auth print-identity-token` as you works too |
+The steps below were written for the hub on Cloud Run, which also needed Google sign-in. On Render, skip every
+Google part: no `hubc-<app>` identity, no `caller-key.sh`, no `X-Serverless-Authorization` header, no
+`CONTENT_LLM_HUB_SA`. The rest stands.
 
 ## AI Academy (`sagebold99-gif/Ai-academy`)
 
@@ -65,8 +64,7 @@ No model today. If it starts summarising notices, add an `apps.yaml` entry with 
 
 ## A new app
 
-1. Add it to `apps.yaml` (with `github_repo_id` if it runs in GitHub Actions), merge, re-run
-   `scripts/gcp/setup.sh` (makes its Google identity) and the deploy (lets it in), then `keys.py apply`.
+1. Add it to `apps.yaml`, merge, then `keys.py apply` (docs/operations.md, "Give a new app a key").
 2. Copy `clients/python/hub_client.py` or `clients/typescript/hub.ts` into it (one file, no dependencies), or use
    any OpenAI SDK with `base_url = HUB_URL + "/v1"`.
 3. Tag each call with its job (`tags=[...]`) so the weekly usage report shows it.

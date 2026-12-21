@@ -1,6 +1,8 @@
+# LATER, on hold: the hub runs on Render's free plan now (render.yaml, docs/setup.md); Render deploys it itself.
+# This workflow is kept for a move to Cloud Run once Google Cloud billing works (docs/setup-cloud-run.md).
 # Deploys the hub to Cloud Run (Mumbai) on every push to main, and from the Actions tab.
 # Off until the repository variable GCP_PROJECT_ID is set (the job is skipped, not failed).
-# One-time setup: docs/setup.md. Signs in with Workload Identity Federation: no key file, main branch only.
+# One-time setup: docs/setup-cloud-run.md. Signs in with Workload Identity Federation: no key file, main branch only.
 name: Deploy to Cloud Run
 on:
   push:

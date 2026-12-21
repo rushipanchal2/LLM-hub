@@ -3,28 +3,22 @@
 The hub speaks the OpenAI API. Use any OpenAI client with the hub's address plus `/v1` and the app's own key.
 Ask for a model name from [models.md](models.md), never a provider model. Add a tag per job so usage shows by feature.
 
-The hub is private, so every call carries two credentials:
+Every call carries the app's hub key, `Authorization: Bearer <hub key>`. The hub checks which models, budget and
+rate that key has. Put the key in the app's own secrets as `HUB_KEY` and the hub's address as `HUB_URL`.
 
-| Header | Holds | Checked by |
-|---|---|---|
-| `X-Serverless-Authorization: Bearer <Google ID token>` | proof the caller is signed in to Google as an allowed identity (you, or `hubc-<app>`); audience = the hub's address without `/v1` | Cloud Run, before the hub sees the call |
-| `Authorization: Bearer <hub key>` | the app's hub key | the hub: which models, budget, rate |
+The hub sleeps after 15 quiet minutes on Render's free plan, so the first call after a pause can take about a
+minute. Give calls a timeout of at least 150 seconds (the shared clients do) and one retry.
 
-Getting the Google ID token:
-- **You, from Cloud Shell or a laptop with gcloud:** `gcloud auth print-identity-token`.
-- **GitHub Actions** (apps with `github_repo_id` in apps.yaml): `google-github-actions/auth` with Workload Identity
-  Federation and `service_account: hubc-<app>@…`. Its `id_token` output lasts 10 minutes; longer jobs should ask for an
-  access token and mint ID tokens as they go (AI Academy's `googleIdTokens` in `services/content/src/llm.ts` does this).
-- **Anywhere else** (e.g. the Oracle VM): a key file from `scripts/gcp/caller-key.sh <app>` and
-  `GOOGLE_APPLICATION_CREDENTIALS` pointing at it; the Python client's `google_id_token(HUB_URL)` does the rest.
+Later, if the hub moves to Cloud Run, every call also needs a Google ID token in `X-Serverless-Authorization`
+(setup-cloud-run.md). The shared clients already take one (`id_token` / `idToken`); leave it out on Render.
 
 ## The shared clients (easiest)
 
 One file each, no dependencies: copy [`clients/python/hub_client.py`](../clients/python/hub_client.py) or
 [`clients/typescript/hub.ts`](../clients/typescript/hub.ts) into the app. Both have `text`, `chat`, `chatJson` /
 `chat_json` (asks for one JSON object, parses it, runs your check, retries once with a correction note) and `embed`,
-retry once on 429 or 5xx, add your app's tags to every call, and send the Google ID token when you pass `id_token`
-(Python, e.g. `id_token=google_id_token(HUB_URL)`) or `idToken` (TypeScript, a function returning a token).
+retry once on 429 or 5xx, and add your app's tags to every call. (`id_token` / `idToken` is only for a hub on Cloud
+Run.)
 
 ## The answer cache
 
@@ -46,7 +40,6 @@ provider call and no use of a free quota. A hit carries the response header `x-l
 
 ```bash
 curl "$HUB_URL/v1/chat/completions" \
-  -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" \
   -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \
   -d '{"model": "hub-json", "response_format": {"type": "json_object"},
        "messages": [{"role": "user", "content": "Reply with {\"ok\": true}"}],
@@ -58,8 +51,7 @@ curl "$HUB_URL/v1/chat/completions" \
 ```python
 from openai import OpenAI
 
-hub = OpenAI(base_url=f"{HUB_URL}/v1", api_key=HUB_KEY,
-             default_headers={"X-Serverless-Authorization": f"Bearer {google_id_token}"})  # refresh hourly
+hub = OpenAI(base_url=f"{HUB_URL}/v1", api_key=HUB_KEY, timeout=150)
 reply = hub.chat.completions.create(
     model="hub-fast",
     messages=[{"role": "user", "content": "Summarise this in one line: ..."}],
