@@ -75,3 +75,13 @@ test("pages need a session; a forged cookie gets the sign-in page", async () => 
   const forged = await handle(req("/", { cookie: "hub_session=eyJlbWFpbCI6ImJvc3NAZ21haWwuY29tIiwiZXhwIjo5OTk5OTk5OTk5fQ.AAAA" }), env, fetch);
   assert.match(await forged.text(), /Sign in with Google/);
 });
+
+test("until its secrets are set, every page is locked, so no session can be forged with an empty secret", async () => {
+  const env = testEnv({ SESSION_SECRET: undefined, GOOGLE_CLIENT_ID: undefined });
+  for (const path of ["/", "/auth/login", "/users", "/v1/models"]) {
+    const res = await handle(req(path), env, fetch);
+    assert.equal(res.status, 503, path);
+    assert.match(await res.text(), /isn't set up yet/);
+  }
+  assert.equal((await handle(req("/", {}), testEnv({ SESSION_SECRET: "short" }), fetch)).status, 503);
+});

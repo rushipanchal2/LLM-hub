@@ -16,8 +16,8 @@
     {
       "binding": "DB",
       "database_name": "llm-hub-dashboard",
-      // Filled in by step 4 of docs/dashboard.md (npx wrangler d1 create llm-hub-dashboard prints it).
-      "database_id": "REPLACE_WITH_DATABASE_ID",
+      // Made on 2026-12-22 (docs/dashboard.md, step 1).
+      "database_id": "3820146a-e388-4a61-88c1-4a76d79c4fff",
       "migrations_dir": "migrations"
     }
   ]

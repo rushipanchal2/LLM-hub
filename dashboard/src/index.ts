@@ -106,12 +106,29 @@ async function overview(env: Env, doFetch: Fetch, user: User): Promise<Response>
   );
 }
 
+/** The secrets without which nobody may get in. Until all are set, every page answers 503: a missing
+ * SESSION_SECRET would otherwise make sessions forgeable. */
+export function missingSecrets(env: Env): string[] {
+  const missing: string[] = [];
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) missing.push("SESSION_SECRET (32+ characters)");
+  for (const name of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CF_ACCOUNT_ID", "ADMIN_EMAILS"] as const) {
+    if (!env[name]) missing.push(name);
+  }
+  return missing;
+}
+
 export async function handle(request: Request, env: Env, doFetch: Fetch): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
 
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css", "cache-control": "public, max-age=3600" } });
   if (path === "/favicon.ico") return new Response(null, { status: 204 });
+  if (missingSecrets(env).length) {
+    return htmlResponse(
+      `<!doctype html><title>LLM hub</title><link rel="stylesheet" href="/style.css"><main><h1>LLM hub dashboard</h1><p>This dashboard isn't set up yet, so it's locked. The steps are in docs/dashboard.md in the LLM-hub repo.</p></main>`,
+      503,
+    );
+  }
   if (path.startsWith("/v1/")) return handleApi(env, doFetch, request, url);
 
   if (path === "/auth/login") return startSignIn(env, url);

@@ -51,15 +51,20 @@ count). D1 Free: 5 million rows read and 100,000 rows written a day, 5 GB. One h
 the key's last use), so the dashboard can pass on tens of thousands of calls a day before D1 says no; the providers'
 free limits run out long before that.
 
+## Where it runs
+
+**https://llm-hub-dashboard.sagebold99.workers.dev**, live since 2026-12-22 on the sagebold99 Cloudflare account
+(Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, schema from `migrations/0001_init.sql`).
+Until the secrets in step 3 are in, every page shows "isn't set up yet" and nobody can sign in.
+
 ## One-time setup (Rishi)
 
-Everything below is under the **sagebold99** accounts. Never paste a secret into a chat, an issue or a file in this
-repo: secrets go into hidden prompts (`wrangler secret put`) or Cloudflare's dashboard.
+Steps 1 and 4 below are done. Never paste a secret into a chat, an issue or a file in this repo: secrets go into
+Cloudflare's dashboard or a hidden prompt (`wrangler secret put`).
 
-### 1. Find the dashboard's address
+### 1. Address and database (done 2026-12-22)
 
-In Cloudflare: **Workers & Pages**. The account's workers.dev subdomain is shown there (make one if asked; it's
-free). The dashboard will live at `https://llm-hub-dashboard.<subdomain>.workers.dev`.
+Workers subdomain `sagebold99`, D1 database made and migrated, Worker uploaded from this branch.
 
 ### 2. Make the Google sign-in client
 
@@ -70,65 +75,74 @@ In [Google Cloud console](https://console.cloud.google.com), signed in as sagebo
 2. **Audience**: **External**, and leave it in **Testing**. The dashboard asks only for `openid` and `email`, so
    people don't have to be on Google's test-user list; the dashboard's own Users page decides who gets in.
 3. **Clients > Create client > Web application**, name `llm-hub-dashboard`, **Authorized redirect URI**
-   `https://llm-hub-dashboard.<subdomain>.workers.dev/auth/callback`. Create, and keep the client ID and secret for
-   step 5.
+   `https://llm-hub-dashboard.sagebold99.workers.dev/auth/callback`. Create, and keep the client ID and secret.
 
-### 3. Make two Cloudflare tokens
+### 3. Make two Cloudflare tokens and add the secrets
 
 1. **AI > AI Gateway > llm-hub > Settings > Create token for this gateway**, named `dashboard`. If you want
    `hub-private` in the dashboard too, do the same on **llm-hub-private**.
 2. **My Profile > API Tokens > Create Token > Create Custom Token**, named `llm-hub dashboard analytics`, permission
    **Account · Account Analytics · Read**, limited to your account. It can only read usage numbers.
+3. **Workers & Pages > llm-hub-dashboard > Settings > Variables and Secrets > Add**, type **Secret**, one per row:
 
-### 4. Make the database and the Worker
+| Name | Value |
+|---|---|
+| `CF_ACCOUNT_ID` | the Cloudflare account id |
+| `GOOGLE_CLIENT_ID` | from step 2 |
+| `GOOGLE_CLIENT_SECRET` | from step 2 |
+| `SESSION_SECRET` | any long random text, 32+ characters (e.g. `openssl rand -base64 32`) |
+| `ADMIN_EMAILS` | `sagebold99@gmail.com` (comma separated if more) |
+| `CF_ANALYTICS_TOKEN` | token from 3.2 |
+| `HUB_TOKEN` | `dashboard` token on llm-hub, from 3.1 |
+| `HUB_PRIVATE_TOKEN` | optional: `dashboard` token on llm-hub-private |
 
-On your computer (Node 22):
+Saving a secret redeploys the Worker. Open the address, sign in with an `ADMIN_EMAILS` account, and add people on
+**Users**. Tell them the address yourself: the dashboard sends no email.
+
+### 4. Later deploys
+
+From a computer with Node 22, after merging changes:
 
 ```bash
 cd LLM-hub/dashboard
 npm ci
-npx wrangler login                                   # as sagebold99
-npx wrangler d1 create llm-hub-dashboard             # prints a database_id: put it in wrangler.jsonc
-npx wrangler d1 migrations apply llm-hub-dashboard --remote
+npx wrangler login                 # as sagebold99
+npx wrangler d1 migrations apply llm-hub-dashboard --remote   # only when migrations/ has a new file
+npx wrangler deploy                # keeps the secrets
 ```
-
-### 5. Add the secrets
-
-Each command asks for the value hidden:
-
-```bash
-npx wrangler secret put CF_ACCOUNT_ID          # Cloudflare account id
-npx wrangler secret put GOOGLE_CLIENT_ID       # step 2
-npx wrangler secret put GOOGLE_CLIENT_SECRET   # step 2
-npx wrangler secret put SESSION_SECRET         # any long random text, e.g. from: openssl rand -base64 32
-npx wrangler secret put ADMIN_EMAILS           # sagebold99@gmail.com (comma separated if more)
-npx wrangler secret put CF_ANALYTICS_TOKEN     # step 3.2
-npx wrangler secret put HUB_TOKEN              # step 3.1, llm-hub
-npx wrangler secret put HUB_PRIVATE_TOKEN      # optional, step 3.1, llm-hub-private
-```
-
-`wrangler secret put` may make the Worker before its first deploy; that's fine.
-
-### 6. Deploy
-
-```bash
-npx wrangler deploy
-```
-
-Open `https://llm-hub-dashboard.<subdomain>.workers.dev`, sign in with an `ADMIN_EMAILS` account, and add people
-on **Users**. Tell them the address yourself: the dashboard sends no email.
 
 To shut the dashboard off: delete its gateway tokens (step 3.1). To sign everyone out: change `SESSION_SECRET`.
+
+## A shared pool of other people's provider keys: not built
+
+Asked for on 2026-12-22: people add their own Groq, Gemini or Cerebras keys to one pool that AI Academy and other
+prototypes draw from. The providers' terms, read 2026-12-22, don't allow that:
+
+- **Google (Gemini):** the Gemini API terms take in the Google APIs Terms of Service, whose section 2(d) says you
+  "will not attempt to circumvent" the limits Google sets, and need Google's consent to go beyond them. Pooling
+  many people's free keys to get past one project's free limits is that.
+- **Cerebras:** its terms say you "shall not share your password(s) or any other authentication credentials with
+  anyone else", may not "buy, sell or transfer API keys", and may not "bypass the measures we may use to prevent
+  or restrict access".
+- **Groq:** its services agreement lets an account be used only by its own authorized users and says a customer
+  "may not resell or lease access to its Account". It is less direct than the other two, but a pool of strangers'
+  accounts doesn't fit it.
+
+So the dashboard doesn't take anyone's provider keys. What fits the terms:
+
+- **Each person's own key for their own calls:** someone adds their key and only their own dashboard calls use it
+  (bring your own key). It doesn't add capacity for AI Academy.
+- **More capacity for AI Academy:** your own accounts' paid tiers, or more free providers on your own accounts.
 
 ## Calling the hub with a personal key
 
 ```bash
-curl https://llm-hub-dashboard.<subdomain>.workers.dev/v1/chat/completions \
+curl https://llm-hub-dashboard.sagebold99.workers.dev/v1/chat/completions \
   -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \
   -d '{"model":"hub-fast","messages":[{"role":"user","content":"Say hello"}]}'
 ```
 
-Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.<subdomain>.workers.dev/v1`. Only chat
+Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.sagebold99.workers.dev/v1`. Only chat
 is passed on; embeddings stay on the gateway (docs/calling.md). Streaming works, but streamed calls are counted
 without their tokens.
 
