@@ -12,6 +12,7 @@ export type User = {
   disabled: number;
   added_by: string | null;
   added_at: string;
+  last_seen_at?: string | null;
 };
 
 export type ApiKey = {
@@ -230,4 +231,31 @@ export async function recentAudit(db: D1Database, limit = 20) {
     .bind(limit)
     .all<{ at: string; actor: string; action: string; detail: string }>();
   return results;
+}
+
+export async function markSeen(db: D1Database, email: string) {
+  await db.prepare("UPDATE users SET last_seen_at = ? WHERE email = ?").bind(nowIso(), email).run();
+}
+
+/** Calls a day for the last `days` UTC days, oldest first, with zeros filled in. */
+export async function usageHistory(db: D1Database, email: string, days = 7): Promise<(Usage & { day: string })[]> {
+  const since = utcDay(new Date(Date.now() - (days - 1) * 86_400_000));
+  const { results } = await db
+    .prepare("SELECT day, requests, tokens_in, tokens_out, errors FROM usage WHERE email = ? AND day >= ? ORDER BY day")
+    .bind(email, since)
+    .all<Usage & { day: string }>();
+  const out: (Usage & { day: string })[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const day = utcDay(new Date(Date.now() - i * 86_400_000));
+    out.push(results.find((r) => r.day === day) ?? { day, requests: 0, tokens_in: 0, tokens_out: 0, errors: 0 });
+  }
+  return out;
+}
+
+/** Revokes every live key a user has (admin action). Returns how many. */
+export async function revokeAllKeys(db: D1Database, actor: string, email: string): Promise<number> {
+  const res = await db.prepare("UPDATE api_keys SET revoked_at = ? WHERE email = ? AND revoked_at IS NULL").bind(nowIso(), email).run();
+  const n = res.meta?.changes ?? 0;
+  if (n) await audit(db, actor, "key.revoke-all", `${email}: ${n} keys`);
+  return n;
 }

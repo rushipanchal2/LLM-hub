@@ -9,8 +9,9 @@ on Cloudflare's free plan, in the same Cloudflare account as the gateways (sageb
 | Overview | everyone | Free limits left per provider and model today, calls in the last minute, your own calls left today, all hub calls today. |
 | Playground | everyone | Send a prompt to `hub-fast`, `hub-json`, `hub-long` (and `hub-private` if opened for you). |
 | My keys | everyone | Personal keys (`hubk_...`) for scripts and apps; shown once, stored only as a hash, up to 5 each. |
-| Users | admins | Add a Google account as member or admin, set calls a day, open `hub-private`, switch off, remove. Change log. |
+| Users | admins | Add a Google account as member or admin, set calls a day, open `hub-private`, switch off, revoke their keys, remove. Shows last sign-in and today's use. Change log. |
 | Limits | admins | Correct a provider's limits when its own page shows other numbers. |
+| Setup | admins | Which secrets are set, and live checks: today's usage from Cloudflare and one test call to hub-fast. |
 
 ## How it works
 
@@ -43,6 +44,29 @@ What the providers' pages said on 2026-12-21:
 | Groq `llama-3.3-70b-versatile` | **Not in Groq's free plan table**, and the gateway got HTTP 404 for it on Dec 21. Check the Groq console; the hub may need another Groq model. |
 | Cerebras `gpt-oss-120b` | Free trial: 5 calls a minute, 30K tokens a minute (uncached), 1M tokens a day, while the $5 trial credit lasts. |
 | Google Gemini (all three models) | Only shown in AI Studio's rate-limit page; copy them in on the Limits page. |
+
+## Adding people
+
+1. **Users > Add someone**: their Google email, member or admin, calls a day (200 is a good start), and whether they
+   may use `hub-private`.
+2. Send them the dashboard's address yourself; the dashboard sends no email.
+3. They sign in with that Google account, try models on **Playground**, and make their own keys on **My keys**. Each
+   person's calls count against their own allowance, and all of it runs on your provider accounts.
+4. To pause someone, set **Access** to off; to cut off a leaked key, **Revoke their keys**; **Remove** does both.
+
+## Fixed on 2026-12-22
+
+- No form worked on the live site, so nobody could make a key: pages sent `Referrer-Policy: no-referrer`, which makes
+  Chrome send `Origin: null` on form posts, and the cross-site check refused that. Pages now send `same-origin`, and
+  the check also accepts the browser's `Sec-Fetch-Site: same-origin` header. Tests cover both.
+
+## Testing
+
+- `npm test`: 29 tests on Node 22's runner, with Node's built-in SQLite playing D1.
+- The full flow was also run in the Workers runtime (`wrangler dev --local`) against stand-ins for Google and
+  Cloudflare (set `CF_API_BASE`, `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` in `.dev.vars`): sign-in, keys made with
+  `Origin: null`, the `/v1` API with a key, playground, adding a member, the member's daily cap, limits, Setup's live
+  checks, revoking, sign-out, cross-site posts and unlisted accounts refused.
 
 ## What the free plan covers
 

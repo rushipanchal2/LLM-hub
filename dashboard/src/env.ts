@@ -17,6 +17,11 @@ export interface Env {
   CF_ANALYTICS_TOKEN: string; // Cloudflare API token: Account Analytics Read (usage numbers)
   HUB_TOKEN: string; // gateway token on llm-hub, named "dashboard"
   HUB_PRIVATE_TOKEN?: string; // gateway token on llm-hub-private; leave unset to keep hub-private off
+
+  // only for local tests (wrangler dev against stand-ins); unset in production
+  CF_API_BASE?: string; // default https://api.cloudflare.com/client/v4
+  GOOGLE_AUTH_URL?: string; // default https://accounts.google.com/o/oauth2/v2/auth
+  GOOGLE_TOKEN_URL?: string; // default https://oauth2.googleapis.com/token
 }
 
 export type Fetch = typeof fetch;

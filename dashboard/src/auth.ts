@@ -5,7 +5,7 @@
 // signature. Only verified Google emails on the users list (or in ADMIN_EMAILS) get a session.
 
 import type { Env, Fetch } from "./env.ts";
-import { adminEmails, userForSignIn } from "./db.ts";
+import { adminEmails, markSeen, userForSignIn } from "./db.ts";
 import { base64url, cookie, fromBase64url, getCookie, normalizeEmail, randomToken, sha256, sign, unsign } from "./util.ts";
 
 export const SESSION_COOKIE = "hub_session";
@@ -28,7 +28,7 @@ export async function startSignIn(env: Env, url: URL): Promise<Response> {
     verifier: randomToken(48),
     exp: Math.floor(Date.now() / 1000) + FLOW_MINUTES * 60,
   };
-  const google = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  const google = new URL(env.GOOGLE_AUTH_URL || "https://accounts.google.com/o/oauth2/v2/auth");
   google.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(url),
@@ -56,7 +56,7 @@ export async function finishSignIn(env: Env, doFetch: Fetch, request: Request, u
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.get("state") !== flow.state) return { ok: false, reason: "The sign-in reply didn't match. Try again." };
 
-  const res = await doFetch("https://oauth2.googleapis.com/token", {
+  const res = await doFetch(env.GOOGLE_TOKEN_URL || "https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -78,6 +78,7 @@ export async function finishSignIn(env: Env, doFetch: Fetch, request: Request, u
   if (!email) return { ok: false, reason: "Google didn't send an email address." };
   const user = await userForSignIn(env.DB, email, adminEmails(env.ADMIN_EMAILS));
   if (!user) return { ok: false, reason: "This Google account isn't on the hub's list. Ask an admin to add it.", email };
+  await markSeen(env.DB, email);
 
   const session: Session = { email, exp: Math.floor(Date.now() / 1000) + SESSION_HOURS * 3600 };
   return { ok: true, email, setCookie: cookie(SESSION_COOKIE, await sign(session, env.SESSION_SECRET), SESSION_HOURS * 3600) };
