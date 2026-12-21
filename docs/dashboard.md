@@ -85,6 +85,9 @@ What the providers' pages said on 2026-12-21:
 3. Use any OpenAI-compatible client with those two settings. `GET /v1/usage` tells the app how much is left today;
    `GET /v1/health` needs no key.
 4. Watch it on **Activity**, filtered to the app.
+5. Optional: send `X-Hub-Job: <job>` to have Activity split the app's calls by job (also sent to the gateway as a
+   tag), and `X-Hub-Cache-Ttl: <seconds>` to let the gateway reuse an identical answer (never on private models).
+   AI Academy's content service sends both (its `docs/llm-hub.md`, "Through the hub dashboard").
 
 Apps that already call the gateways directly with their own gateway token keep working; their calls show only in
 the Overview's totals and Cloudflare's own logs, not on Activity.
@@ -95,9 +98,12 @@ Apps with their own keys and limits, the call log and Activity page, Connect, Pl
 providers), the AI Academy look with a light and dark toggle, `GET /v1/usage` and `GET /v1/health`, and the daily
 clean-up. Migration `0003_apps_routes_logs.sql`.
 
+Then `X-Hub-Job` and `X-Hub-Cache-Ttl` for apps, and **By job** on Activity, so AI Academy can move its calls here.
+Migration `0004_request_job.sql`.
+
 ## Testing
 
-- `npm test`: 41 tests on Node 22's runner, with Node's built-in SQLite playing D1.
+- `npm test`: 42 tests on Node 22's runner, with Node's built-in SQLite playing D1.
 - The full flow was also run in the Workers runtime (`wrangler dev --local`) against stand-ins for Google and
   Cloudflare (set `CF_API_BASE`, `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` in `.dev.vars`): sign-in, keys made with
   `Origin: null`, the `/v1` API with a key, playground, adding a member, the member's daily cap, limits, Setup's live

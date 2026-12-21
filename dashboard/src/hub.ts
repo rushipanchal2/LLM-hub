@@ -21,7 +21,28 @@ export function modelsFor(env: Env, routes: Route[], user: User, app: App | null
     .map((r) => r.name);
 }
 
-export type Caller = { user: User; app: App | null; keyId: string | null; source: "api" | "playground" | "selfcheck" };
+export type Caller = {
+  user: User;
+  app: App | null;
+  keyId: string | null;
+  source: "api" | "playground" | "selfcheck";
+  /** What the call is for, as the app names it (X-Hub-Job), e.g. "course-draft". Logged and sent as gateway tags. */
+  job?: string | null;
+  /** Seconds the gateway may keep and reuse the answer (X-Hub-Cache-Ttl). Never on private routes. */
+  cacheTtl?: number | null;
+};
+
+/** Cleans an app's X-Hub-Job header: lower case letters, digits, dashes and commas, at most 40 characters. */
+export function cleanJob(value: string | null): string | null {
+  const v = (value ?? "").toLowerCase().replace(/[^a-z0-9,-]/g, "").slice(0, 40);
+  return v || null;
+}
+
+/** Reads an app's X-Hub-Cache-Ttl header: whole seconds from 1 to a day, else no cache. */
+export function cleanCacheTtl(value: string | null): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 86_400) : null;
+}
 export type HubResult = { status: number; body: unknown; stream?: ReadableStream | null; headers?: Headers };
 
 function logLine(fields: Record<string, unknown>) {
@@ -30,13 +51,14 @@ function logLine(fields: Record<string, unknown>) {
 
 export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Record<string, unknown>, routes?: Route[]): Promise<HubResult> {
   const { user, app, keyId, source } = caller;
+  const job = caller.job ?? null;
   const model = String(body.model ?? "").replace(/^dynamic\//, "");
   const all = routes ?? (await listRoutes(env.DB));
   const allowed = modelsFor(env, all, user, app);
-  const base = { email: user.email, app_id: app?.id ?? null, key_id: keyId, source, model: model.slice(0, 60) };
+  const base = { email: user.email, app_id: app?.id ?? null, key_id: keyId, source, model: model.slice(0, 60), job };
   const refuse = async (status: number, type: string, message: string): Promise<HubResult> => {
     await logRefused(env.DB, { ...base, status, error: type });
-    logLine({ user: user.email, app: app?.id ?? null, model, status, error: type });
+    logLine({ user: user.email, app: app?.id ?? null, job, model, status, error: type });
     return apiError(status, type, message);
   };
 
@@ -62,7 +84,7 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
   const record = async (status: number, servedBy: string | null, tin: number, tout: number, error: string | null) => {
     const ms = Math.max(1, Date.now() - started);
     await recordCall(env.DB, { ...base, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error, stream });
-    logLine({ user: user.email, app: app?.id ?? null, model, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error });
+    logLine({ user: user.email, app: app?.id ?? null, job, model, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error });
   };
 
   let res: Response | null;
@@ -73,7 +95,8 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
       body,
       email: user.email,
       app: app?.id ?? null,
-      tags: `dashboard-${source}`,
+      tags: job ? `dashboard-${source},${job}` : `dashboard-${source}`,
+      cacheTtl: route.private === 1 ? null : (caller.cacheTtl ?? null),
     });
   } catch {
     await record(502, null, 0, 0, "gateway_unreachable");
@@ -157,7 +180,15 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     } catch {
       return json(400, { error: { type: "bad_request", message: "Body must be JSON." } });
     }
-    const result = await chat(env, doFetch, { user: owner.user, app: owner.app, keyId: owner.keyId, source: "api" }, body, routes);
+    const caller: Caller = {
+      user: owner.user,
+      app: owner.app,
+      keyId: owner.keyId,
+      source: "api",
+      job: cleanJob(request.headers.get("x-hub-job")),
+      cacheTtl: cleanCacheTtl(request.headers.get("x-hub-cache-ttl")),
+    };
+    const result = await chat(env, doFetch, caller, body, routes);
     if (result.stream) {
       return new Response(result.stream, {
         status: result.status,

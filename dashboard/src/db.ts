@@ -391,6 +391,7 @@ export type CallRecord = {
   tokens_out: number;
   error: string | null;
   stream: boolean;
+  job?: string | null;
 };
 
 /** Counts one call against the person (and app), and writes it to the call log, in one batch. */
@@ -404,9 +405,9 @@ export async function recordCall(db: D1Database, c: CallRecord) {
          tokens_out = tokens_out + excluded.tokens_out, errors = errors + excluded.errors`,
     ).bind(c.email, day, c.tokens_in, c.tokens_out, failed),
     db.prepare(
-      `INSERT INTO request_log (at, email, app_id, key_id, source, model, served_by, status, ms, tokens_in, tokens_out, error, stream)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.served_by, c.status, c.ms, c.tokens_in, c.tokens_out, c.error, c.stream ? 1 : 0),
+      `INSERT INTO request_log (at, email, app_id, key_id, source, model, served_by, status, ms, tokens_in, tokens_out, error, stream, job)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.served_by, c.status, c.ms, c.tokens_in, c.tokens_out, c.error, c.stream ? 1 : 0, c.job ?? null),
   ];
   if (c.app_id) {
     stmts.push(
@@ -424,9 +425,9 @@ export async function recordCall(db: D1Database, c: CallRecord) {
 export async function logRefused(db: D1Database, c: Omit<CallRecord, "served_by" | "tokens_in" | "tokens_out" | "ms" | "stream">) {
   await db
     .prepare(
-      `INSERT INTO request_log (at, email, app_id, key_id, source, model, status, ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      `INSERT INTO request_log (at, email, app_id, key_id, source, model, status, ms, error, job) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     )
-    .bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.status, c.error)
+    .bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.status, c.error, c.job ?? null)
     .run();
 }
 
@@ -528,6 +529,7 @@ export async function activity(db: D1Database, f: ActivityFilter) {
     byApp: await group("app_id"),
     byUser: await group("email"),
     byError: (await group("error")).filter((g) => g.key),
+    byJob: (await group("job")).filter((g) => g.key),
     daily,
     recent,
   };

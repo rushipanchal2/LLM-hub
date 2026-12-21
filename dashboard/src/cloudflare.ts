@@ -42,7 +42,7 @@ export async function gatewayUsage(env: Env, doFetch: Fetch, start: Date, end: D
   return (groups as UsageGroup[]).filter((g) => wanted.has(g.dimensions.gateway));
 }
 
-export type GatewayCall = { model: string; private: boolean; body: Record<string, unknown>; email: string; app: string | null; tags: string };
+export type GatewayCall = { model: string; private: boolean; body: Record<string, unknown>; email: string; app: string | null; tags: string; cacheTtl?: number | null };
 
 /** Sends one chat call to the route for `model` on its gateway, with the server's gateway token. Returns Cloudflare's
  * response as it came, or null when this dashboard has no token for that gateway. */
@@ -58,7 +58,8 @@ export async function callGateway(env: Env, doFetch: Fetch, call: GatewayCall): 
       "user-agent": USER_AGENT,
       "cf-aig-gateway-id": gateway,
       "cf-aig-collect-log-payload": "false", // keep prompt and answer text out of Cloudflare's logs
-      "cf-aig-skip-cache": "true",
+      // The answer cache only when the app asked for it and the route isn't private.
+      ...(call.cacheTtl && !call.private ? { "cf-aig-cache-ttl": String(call.cacheTtl) } : { "cf-aig-skip-cache": "true" }),
       "cf-aig-metadata": JSON.stringify({ user: call.email, app: call.app ?? "none", tags: call.tags }),
     },
     body: JSON.stringify({ ...call.body, model: `dynamic/${call.model}` }),

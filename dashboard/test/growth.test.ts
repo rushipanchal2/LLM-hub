@@ -230,3 +230,43 @@ test("every page has the sidebar, the theme script, and admin links only for adm
   const theme = await handle(req("/theme.js"), env, fetch);
   assert.match(theme.headers.get("content-type")!, /javascript/);
 });
+
+test("an app can name each call's job and ask for the answer cache; private routes never cache", async () => {
+  const { env, ana } = await setup();
+  await env.DB.prepare("UPDATE users SET private_access = 1 WHERE email = 'ana@gmail.com'").run();
+  const id = await makeApp(env, ana, { name: "AI Academy", daily_requests: "50" });
+  const key = await appKey(env, ana, id);
+  const ff = fakeFetch();
+  const header = (i: number, name: string) => {
+    const h = ff.seen.filter((s) => s.url.includes("/chat/completions"))[i].init.headers as any;
+    return h instanceof Headers ? h.get(name) : (h[name] ?? null);
+  };
+  const call = (model: string, extra: Record<string, string>) =>
+    handle(
+      req("/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...extra },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }] }),
+      }),
+      env,
+      ff.impl,
+    );
+
+  assert.equal((await call("hub-json", { "x-hub-job": "Course-Draft <b>", "x-hub-cache-ttl": "3600" })).status, 200);
+  assert.equal(header(0, "cf-aig-cache-ttl"), "3600");
+  assert.equal(header(0, "cf-aig-skip-cache"), null);
+  assert.equal(JSON.parse(header(0, "cf-aig-metadata")).tags, "dashboard-api,course-draftb");
+
+  assert.equal((await call("hub-private", { "x-hub-job": "tutor-answer", "x-hub-cache-ttl": "3600" })).status, 200);
+  assert.equal(header(1, "cf-aig-cache-ttl"), null);
+  assert.equal(header(1, "cf-aig-skip-cache"), "true");
+
+  assert.equal((await call("hub-fast", { "x-hub-cache-ttl": "soon" })).status, 200);
+  assert.equal(header(2, "cf-aig-skip-cache"), "true");
+
+  const jobs = await env.DB.prepare("SELECT job FROM request_log ORDER BY id").all<{ job: string | null }>();
+  assert.deepEqual(jobs.results.map((r) => r.job), ["course-draftb", "tutor-answer", null]);
+  const page = await (await handle(req("/activity", { cookie: ana }), env, ff.impl)).text();
+  assert.match(page, /By job/);
+  assert.match(page, /tutor-answer/);
+});

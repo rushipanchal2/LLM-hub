@@ -567,6 +567,12 @@ HUB_KEY=hubk_...   # from Apps or My keys; keep it on the server`;
         <tr><td class="nowrap"><code>GET /v1/usage</code></td><td>Calls used and left today, for the person and, with an app key, the app.</td></tr>
         <tr><td class="nowrap"><code>GET /v1/health</code></td><td>Is the hub up. No key needed.</td></tr>
       </tbody></table></div></section>
+    <section><h2>Optional headers</h2><div class="card flush scroll"><table>
+      <thead><tr><th>Header</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap"><code>X-Hub-Job: course-draft</code></td><td>Names what the call is for. Activity groups calls by it; letters, digits, dashes and commas, up to 40.</td></tr>
+        <tr><td class="nowrap"><code>X-Hub-Cache-Ttl: 3600</code></td><td>Lets the gateway reuse the same answer for this many seconds (up to a day). Never on private models.</td></tr>
+      </tbody></table></div></section>
     <section><h2>Models</h2><div class="card flush scroll"><table>
       <thead><tr><th>Model</th><th>Use it for</th><th>Open to you</th></tr></thead>
       <tbody>${routes
@@ -676,6 +682,7 @@ export function activityPage(user: User, act: Activity, view: ActivityView): str
       ${groupTable("By model asked for", act.byModel, (k) => html`<a href="${q({ model: k })}"><code>${k ?? "?"}</code></a>`, totals.calls)}
       ${groupTable("By model that answered", act.byServed, (k) => html`<code>${k ?? "none (failed or streamed)"}</code>`, totals.calls)}
       ${groupTable("By app", act.byApp, (k) => html`<a href="${q({ app: k ?? "none" })}">${appName(k)}</a>`, totals.calls)}
+      ${act.byJob.length ? groupTable("By job", act.byJob, (k) => html`<code>${k ?? ""}</code>`, totals.calls) : ""}
       ${groupTable("Why calls failed", act.byError, (k) => html`<code>${k ?? ""}</code>`, totals.errors)}
       ${view.scope.everyone ? groupTable("By person", act.byUser, (k) => html`<a href="${q({ user: k })}">${k ?? "?"}</a>`, totals.calls) : ""}
     </div>
