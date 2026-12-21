@@ -87,11 +87,11 @@ In [Google Cloud console](https://console.cloud.google.com), signed in as sagebo
 
 | Name | Value |
 |---|---|
-| `CF_ACCOUNT_ID` | the Cloudflare account id |
+| `CF_ACCOUNT_ID` | the Cloudflare account id (set 2026-12-22) |
 | `GOOGLE_CLIENT_ID` | from step 2 |
 | `GOOGLE_CLIENT_SECRET` | from step 2 |
-| `SESSION_SECRET` | any long random text, 32+ characters (e.g. `openssl rand -base64 32`) |
-| `ADMIN_EMAILS` | `sagebold99@gmail.com` (comma separated if more) |
+| `SESSION_SECRET` | any long random text, 32+ characters (set 2026-12-22, made at random inside Cloudflare) |
+| `ADMIN_EMAILS` | `sagebold99@gmail.com` (set 2026-12-22; comma separated if more) |
 | `CF_ANALYTICS_TOKEN` | token from 3.2 |
 | `HUB_TOKEN` | `dashboard` token on llm-hub, from 3.1 |
 | `HUB_PRIVATE_TOKEN` | optional: `dashboard` token on llm-hub-private |
