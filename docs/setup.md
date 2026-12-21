@@ -101,6 +101,11 @@ If a route fails, the gateway's **Logs** page shows which provider refused and w
 
 AI Academy first, then the others: [apps.md](apps.md).
 
+## 9. The dashboard (optional)
+
+A web page for the hub with Google sign-in, free limits left and the people who may use it:
+[dashboard.md](dashboard.md).
+
 ## What the free plan means
 
 - **Always on:** Cloudflare runs the gateway; there is nothing to wake up and nothing to keep running.

@@ -1,0 +1,24 @@
+// LLM hub dashboard on Cloudflare Workers (free plan), in the same Cloudflare account as the gateways.
+// Secrets are not here: set them with `npx wrangler secret put NAME` (docs/dashboard.md, step 5).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "llm-hub-dashboard",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "HUB_GATEWAY": "llm-hub",
+    "HUB_PRIVATE_GATEWAY": "llm-hub-private"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "llm-hub-dashboard",
+      // Made on 2026-12-22 (docs/dashboard.md, step 1).
+      "database_id": "3820146a-e388-4a61-88c1-4a76d79c4fff",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
