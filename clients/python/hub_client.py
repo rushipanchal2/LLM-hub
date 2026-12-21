@@ -29,6 +29,8 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Iterable
 
+USER_AGENT = "llm-hub-client/1.0 (python)"
+
 __all__ = ["HubClient", "HubError", "extract_json", "google_id_token"]
 
 
@@ -75,7 +77,10 @@ class HubClient:
                  retries: int = 1, id_token: str | Callable[[], str] | None = None, gateway: str | None = None,
                  cache_ttl: int = 3600, gateway_url: str = "https://gateway.ai.cloudflare.com/v1"):
         self.base = base_url.rstrip("/")
-        if not self.base.endswith("/v1"):
+        # Cloudflare's gateway host (https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/compat) takes the
+        # app token in cf-aig-authorization; every other address takes it in Authorization and ends in /v1.
+        self.compat = "gateway.ai.cloudflare.com" in self.base
+        if not self.compat and not self.base.endswith("/v1"):
             self.base += "/v1"
         self.gateway = gateway      # Cloudflare AI Gateway id; None for the self-hosted (LiteLLM) hub
         self.cache_ttl = cache_ttl  # seconds a cached answer is kept, on Cloudflare
@@ -91,7 +96,11 @@ class HubClient:
         for attempt in range(self.retries + 1):
             req = urllib.request.Request(url or self.base + path, data=data, method="POST")
             req.add_header("content-type", "application/json")
-            if url is None:
+            # Cloudflare turns away Python's default user agent (error 1010), so name the client.
+            req.add_header("user-agent", USER_AGENT)
+            if url is None and self.compat:
+                req.add_header("cf-aig-authorization", f"Bearer {self.api_key}")
+            elif url is None:
                 req.add_header("authorization", f"Bearer {self.api_key}")
             for name, value in (headers or {}).items():
                 req.add_header(name, value)
@@ -189,7 +198,7 @@ class HubClient:
     def _cloudflare_embed(self, texts: list[str], tags: list[str], cache: bool) -> list[list[float]]:
         """Gateway routes are chat only, so embeddings go to Gemini's own API through the same gateway, which adds
         the stored Gemini key. Model from cloudflare.yaml (embed)."""
-        match = re.search(r"/accounts/([^/]+)/", self.base)
+        match = re.search(r"/accounts/([^/]+)/", self.base) or re.search(r"gateway\.ai\.cloudflare\.com/v1/([^/]+)/", self.base)
         if not match:
             raise HubError(0, "config", "HUB_URL must be the Cloudflare address with the account id")
         model = "gemini-embedding-001"

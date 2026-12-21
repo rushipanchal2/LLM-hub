@@ -66,6 +66,7 @@ export class HubClient {
   private readonly gateway?: string;
   private readonly cacheTtl: number;
   private readonly gatewayUrl: string;
+  private readonly compat: boolean;
 
   constructor(baseUrl: string, apiKey: string, opts: HubOptions = {}) {
     this.apiKey = apiKey;
@@ -74,7 +75,10 @@ export class HubClient {
     this.cacheTtl = opts.cacheTtl ?? 3600;
     this.gatewayUrl = (opts.gatewayUrl ?? "https://gateway.ai.cloudflare.com/v1").replace(/\/+$/, "");
     const trimmed = baseUrl.replace(/\/+$/, "");
-    this.base = trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+    // Cloudflare's gateway host (https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/compat) takes the app token
+    // in cf-aig-authorization; every other address takes it in Authorization and ends in /v1.
+    this.compat = trimmed.includes("gateway.ai.cloudflare.com");
+    this.base = this.compat || trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
     this.appTags = opts.appTags ?? [];
     this.timeoutMs = opts.timeoutMs ?? 150_000;
     this.retries = opts.retries ?? 1;
@@ -87,7 +91,8 @@ export class HubClient {
       try {
         const headers: Record<string, string> = {
           "content-type": "application/json",
-          ...(url ? {} : { authorization: `Bearer ${this.apiKey}` }),
+          "user-agent": "llm-hub-client/1.0 (node)", // Cloudflare can turn away default user agents (error 1010)
+          ...(url ? {} : this.compat ? { "cf-aig-authorization": `Bearer ${this.apiKey}` } : { authorization: `Bearer ${this.apiKey}` }),
           ...extra,
         };
         if (this.idToken) {
@@ -207,7 +212,7 @@ export class HubClient {
   /** Gateway routes are chat only, so embeddings go to Gemini's own API through the same gateway, which adds the
    * stored Gemini key. Model from cloudflare.yaml (embed). */
   private async cloudflareEmbed(texts: string[], tags: string[], cache: boolean): Promise<number[][]> {
-    const account = /\/accounts\/([^/]+)\//.exec(this.base)?.[1];
+    const account = (/\/accounts\/([^/]+)\//.exec(this.base) ?? /gateway\.ai\.cloudflare\.com\/v1\/([^/]+)\//.exec(this.base))?.[1];
     if (!account) throw new HubError(0, "config", "HUB_URL must be the Cloudflare address with the account id");
     const model = "gemini-embedding-001";
     const url = `${this.gatewayUrl}/${account}/${this.gateway}/google-ai-studio/v1beta/models/${model}:batchEmbedContents`;

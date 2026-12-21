@@ -28,6 +28,14 @@ into `dynamic/hub-fast`, send tags as `cf-aig-metadata`, ask Cloudflare not to k
 `cf-aig-cache-ttl: 3600` (and send `cf-aig-skip-cache` otherwise), and send embeddings to Gemini through the same
 gateway. Embeddings aren't a route: the gateway's routes are chat only.
 
+Give reasoning models room: the routes fall back to gpt-oss (Cerebras) and Gemini Flash, which spend tokens thinking
+before they answer, so a `max_tokens` under a few hundred can come back with no text. Send a real `User-Agent`
+(the shared clients send `llm-hub-client/1.0`): Cloudflare turns away some default ones with error 1010.
+
+The gateway's own address, `https://gateway.ai.cloudflare.com/v1/<account id>/<gateway>/compat`, works too: there
+the token goes in `cf-aig-authorization` and no `cf-aig-gateway-id` is needed. The shared clients switch to that
+form by themselves when `HUB_URL` is that address.
+
 Errors to expect on Cloudflare: 401 for a wrong or deleted token, 429 when the gateway's rate limit is reached, and
 the last provider's error when every provider of a route failed (the gateway's **Logs** page shows each try).
 
