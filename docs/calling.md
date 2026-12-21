@@ -8,16 +8,16 @@ Ask for a model name from [models.md](models.md), never a provider model. Add a 
 Each app has three settings in its own secrets (docs/setup.md, step 6):
 
 ```
-HUB_URL=https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1
+HUB_URL=https://gateway.ai.cloudflare.com/v1/<account id>/llm-hub/compat   # llm-hub-private for LinkAgent
 HUB_GATEWAY=llm-hub        # llm-hub-private for apps with personal data
 HUB_KEY=<the app's Cloudflare token>
 ```
 
-A call names the route as the model, `dynamic/hub-fast`, and carries the token and the gateway:
+A call names the route as the model, `dynamic/hub-fast`, and carries the token in `cf-aig-authorization`:
 
 ```bash
 curl "$HUB_URL/chat/completions" \
-  -H "Authorization: Bearer $HUB_KEY" -H "cf-aig-gateway-id: $HUB_GATEWAY" \
+  -H "cf-aig-authorization: Bearer $HUB_KEY" \
   -H "cf-aig-collect-log-payload: false" -H "Content-Type: application/json" \
   -d '{"model": "dynamic/hub-json", "response_format": {"type": "json_object"},
        "messages": [{"role": "user", "content": "Reply with {\"ok\": true}"}]}'
@@ -32,9 +32,10 @@ Give reasoning models room: the routes fall back to gpt-oss (Cerebras) and Gemin
 before they answer, so a `max_tokens` under a few hundred can come back with no text. Send a real `User-Agent`
 (the shared clients send `llm-hub-client/1.0`): Cloudflare turns away some default ones with error 1010.
 
-The gateway's own address, `https://gateway.ai.cloudflare.com/v1/<account id>/<gateway>/compat`, works too: there
-the token goes in `cf-aig-authorization` and no `cf-aig-gateway-id` is needed. The shared clients switch to that
-form by themselves when `HUB_URL` is that address.
+Use the gateway's own address (above), not Cloudflare's REST API (`api.cloudflare.com/.../ai/v1`): in the first live
+test (Dec 22) the REST API refused Groq and Gemini by name ("invalid input"), so its routes only ever reached
+Cerebras, while the gateway address reached all three. The shared clients still accept a REST address, with the
+token in `Authorization` and `cf-aig-gateway-id`.
 
 Errors to expect on Cloudflare: 401 for a wrong or deleted token, 429 when the gateway's rate limit is reached, and
 the last provider's error when every provider of a route failed (the gateway's **Logs** page shows each try).

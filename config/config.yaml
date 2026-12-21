@@ -14,7 +14,7 @@ model_list:
   # ---- hub-fast: short summaries, classification, scoring -------------------------------------
   - model_name: hub-fast
     litellm_params:
-      model: groq/llama-3.3-70b-versatile
+      model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
       rpm: 30
       input_cost_per_token: 0
@@ -45,7 +45,7 @@ model_list:
   # OpenRouter's free models are left out: JSON mode depends on whichever host serves them.
   - model_name: hub-json
     litellm_params:
-      model: groq/llama-3.3-70b-versatile
+      model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
       rpm: 30
       input_cost_per_token: 0
@@ -79,7 +79,7 @@ model_list:
   # Never Gemini or Mistral free tiers, which may use inputs for training. No fallback group.
   - model_name: hub-private
     litellm_params:
-      model: groq/llama-3.3-70b-versatile
+      model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
       rpm: 30
       input_cost_per_token: 0

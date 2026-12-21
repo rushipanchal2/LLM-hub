@@ -4,9 +4,8 @@
   CLOUDFLARE_ACCOUNT_ID=... python3 tests/cloudflare_smoke.py llm-hub            # each route once, plus embeddings
   CLOUDFLARE_ACCOUNT_ID=... python3 tests/cloudflare_smoke.py llm-hub --each     # also every provider on its own
 
-Asks for the token with a hidden prompt (or reads HUB_KEY) and never prints it. Each route is called on both of
-Cloudflare's addresses: the REST API (api.cloudflare.com) and the gateway's own compat address
-(gateway.ai.cloudflare.com), so a difference between them shows. --each calls every provider/model of the routes
+Asks for the token with a hidden prompt (or reads HUB_KEY) and never prints it. Calls go to the gateway's own
+address (gateway.ai.cloudflare.com/.../compat), the one apps use; --rest also tries Cloudflare's REST API. --each calls every provider/model of the routes
 directly, which shows which provider fails and why; the route itself hides that and only reports the last one."""
 from __future__ import annotations
 
@@ -54,10 +53,9 @@ def main() -> int:
 
     rest = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
     compat = f"https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/compat"
-    addresses = {
-        "rest": (f"{rest}/chat/completions", {"authorization": f"Bearer {token}", "cf-aig-gateway-id": gateway}),
-        "compat": (f"{compat}/chat/completions", {"cf-aig-authorization": f"Bearer {token}"}),
-    }
+    addresses = {"compat": (f"{compat}/chat/completions", {"cf-aig-authorization": f"Bearer {token}"})}
+    if "--rest" in sys.argv:   # Cloudflare's REST API too; on Dec 22 it refused Groq and Gemini by name
+        addresses["rest"] = (f"{rest}/chat/completions", {"authorization": f"Bearer {token}", "cf-aig-gateway-id": gateway})
     common = {"cf-aig-collect-log-payload": "false", "cf-aig-skip-cache": "true",
               "cf-aig-metadata": json.dumps({"tags": "smoke-test"})}
     failures = 0
@@ -69,7 +67,7 @@ def main() -> int:
                     "messages": [{"role": "user", "content": "Say hi in three words."}]}
             status, model, text = raw_call(url, {**auth, **common}, body)
             ok = status == 200 and text != "(no text)"
-            failures += not ok
+            failures += not ok and name == "compat"
             print(f"  {'ok  ' if ok else 'FAIL'} {name:6} dynamic/{route}: HTTP {status} {model} {text}")
 
     if each:
@@ -89,7 +87,7 @@ def main() -> int:
                 print(f"  {'ok  ' if ok else 'FAIL'} {name:6} {provider}/{model}: HTTP {status} {answered} {text}")
 
     if gateway == "llm-hub":
-        hub = HubClient(rest, token, gateway=gateway, app_tags=["smoke-test"], retries=0, timeout=90)
+        hub = HubClient(compat, token, gateway=gateway, app_tags=["smoke-test"], retries=0, timeout=90)
         try:
             vectors = hub.embed(["hello", "world"], cache=False)
             print(f"\n  ok   embeddings ({len(vectors)} x {len(vectors[0])})")
