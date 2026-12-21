@@ -117,7 +117,9 @@ before D1 says no; the providers' free limits run out long before that. The call
 
 **https://llm-hub-dashboard.sagebold99.workers.dev**, live since 2026-12-22 on the sagebold99 Cloudflare account
 (Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, migrations 0001 to 0003 applied).
-The form fix and redesign went live on 2026-12-22 (20:37 UTC upload, every secret and variable kept). Without the
+The form fix and redesign went live on 2026-12-22 (20:37 UTC upload, every secret and variable kept); apps, Activity,
+Connect, Platforms and the AI Academy look went live the same day (21:04 UTC upload, migration 0003 applied first,
+daily cron `17 3 * * *` set). Without the
 secrets in step 3 every page shows "isn't set up yet"; without `CF_ANALYTICS_TOKEN` the usage numbers stay blank.
 
 ## One-time setup (Rishi)
