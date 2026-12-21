@@ -99,7 +99,7 @@ providers), the AI Academy look with a light and dark toggle, `GET /v1/usage` an
 clean-up. Migration `0003_apps_routes_logs.sql`.
 
 Then `X-Hub-Job` and `X-Hub-Cache-Ttl` for apps, and **By job** on Activity, so AI Academy can move its calls here.
-Migration `0004_request_job.sql`.
+Migration `0004_request_job.sql`. Live since 2026-12-21 21:19 UTC (migration applied to the remote database first).
 
 ## Testing
 
