@@ -1,34 +1,50 @@
-// LLM hub dashboard: a Cloudflare Worker. Sign in with Google, see the free limits left, try models, make personal
-// keys, and (admins) add the people who may use the hub. Setup: docs/dashboard.md.
+// LLM hub dashboard: a Cloudflare Worker. Sign in with Google, see the free limits left, try models, register apps
+// with their own keys and limits, watch every call on Activity, and (admins) manage people, models and providers.
+// Setup: docs/dashboard.md.
 
 import type { Env, Fetch } from "./env.ts";
 import { clearSessionCookies, finishSignIn, readSession, startSignIn } from "./auth.ts";
-import type { Role, User } from "./db.ts";
+import type { ActivityFilter, AppInput, Role, Route, User } from "./db.ts";
 import {
+  activity,
+  addRoute,
   addUser,
+  appKeys,
+  createApp,
   createKey,
+  getApp,
   getUser,
+  listApps,
   listKeys,
   listLimitOverrides,
+  listRoutes,
   listUsers,
+  pruneLog,
   recentAudit,
+  removeApp,
   removeUser,
   revokeAllKeys,
   revokeKey,
   saveLimitOverride,
+  setRouteEnabled,
+  updateApp,
   updateUser,
   usageHistory,
   usageToday,
 } from "./db.ts";
 import { gatewayUsage } from "./cloudflare.ts";
-import { chatForUser, handleApi, modelsFor } from "./hub.ts";
+import { chat, handleApi, modelsFor } from "./hub.ts";
 import { DEFAULT_LIMITS, countByModel, limitRows, parseLimit, withOverrides } from "./limits.ts";
 import type { Counted } from "./limits.ts";
 import { normalizeEmail } from "./util.ts";
-import type { Check, Flash } from "./views.ts";
+import type { ActivityView, Check, Flash } from "./views.ts";
 import {
   APP_JS,
   CSS,
+  THEME_JS,
+  activityPage,
+  appsPage,
+  connectPage,
   keysPage,
   limitsPage,
   lockedPage,
@@ -76,6 +92,16 @@ const MESSAGES: Record<string, Flash> = {
   revoked: { text: "Key revoked. Apps using it stop working now." },
   "keys-revoked": { text: "Their keys are revoked." },
   "limit-saved": { text: "Limit saved." },
+  "app-saved": { text: "App saved." },
+  "app-removed": { text: "App removed, and its keys revoked." },
+  "app-missing": { text: "That app isn't yours, or doesn't exist.", bad: true },
+  "app-bad": { text: "Check the app: it needs a name, and calls a day must be 1 to 100,000.", bad: true },
+  "route-added": { text: "Model added. Apps can call it now, if the gateway has a route with that name." },
+  "route-exists": { text: "There's already a model with that name.", bad: true },
+  "bad-route": { text: "Model names are lower case letters, digits and dashes, 2 to 40 long.", bad: true },
+  "route-saved": { text: "Saved." },
+  "provider-added": { text: "Provider added. It shows on the Overview with today's usage." },
+  "provider-bad": { text: "A provider needs a name and a model, and the console address must start with https://.", bad: true },
 };
 
 function flashFrom(url: URL): Flash | undefined {
@@ -127,7 +153,7 @@ async function usageToday2(env: Env, doFetch: Fetch): Promise<{ today: Map<strin
   }
 }
 
-async function overview(env: Env, doFetch: Fetch, user: User, url: URL): Promise<Response> {
+async function overview(env: Env, doFetch: Fetch, user: User, routes: Route[]): Promise<Response> {
   const usage = await usageToday2(env, doFetch);
   const limits = withOverrides(DEFAULT_LIMITS, await listLimitOverrides(env.DB));
   const rows = limitRows(limits, usage.today, usage.lastMinute);
@@ -135,18 +161,87 @@ async function overview(env: Env, doFetch: Fetch, user: User, url: URL): Promise
     (a, c) => ({ requests: a.requests + c.requests, tokens: a.tokens + c.tokens, errors: a.errors + c.errors }),
     { requests: 0, tokens: 0, errors: 0 },
   );
+  const midnight = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const today = await activity(env.DB, { since: midnight, email: user.email });
+  const apps = await listApps(env.DB, user.email);
   return htmlResponse(
     overviewPage({
       user,
       rows,
       mine: await usageToday(env.DB, user.email),
+      today: { calls: today.totals.calls, errors: today.totals.errors, p95: today.p95 },
       history: await usageHistory(env.DB, user.email),
       hubToday,
       analyticsError: usage.error,
-      models: modelsFor(env, user),
-      origin: url.origin,
+      models: modelsFor(env, routes, user),
+      apps: apps.length,
       setupGaps: setupGaps(env),
     }),
+  );
+}
+
+const RANGES = { "1d": 1, "7d": 7, "30d": 30 } as const;
+
+async function activityView(env: Env, user: User, url: URL, routes: Route[]): Promise<Response> {
+  const range = (Object.keys(RANGES) as (keyof typeof RANGES)[]).find((r) => r === url.searchParams.get("range")) ?? "7d";
+  const everyone = user.role === "admin" && url.searchParams.get("all") === "1";
+  const apps = await listApps(env.DB, everyone ? null : user.email);
+  const appParam = url.searchParams.get("app") || null;
+  const app = appParam === "none" || apps.some((a) => a.id === appParam) ? appParam : null;
+  const modelParam = url.searchParams.get("model") || null;
+  const model = modelParam && routes.some((r) => r.name === modelParam) ? modelParam : null;
+  const email = everyone ? normalizeEmail(url.searchParams.get("user")) : null;
+  const filter: ActivityFilter = {
+    since: new Date(Date.now() - RANGES[range] * 86_400_000).toISOString(),
+    email: everyone ? email : user.email,
+    appId: app,
+    model,
+    errorsOnly: url.searchParams.get("errors") === "1",
+  };
+  // Someone who isn't an admin sees their own calls, which include their apps' calls (apps belong to their owner).
+  const act = await activity(env.DB, filter);
+  const view: ActivityView = {
+    range,
+    scope: { everyone, app, model, errors: Boolean(filter.errorsOnly), email },
+    apps: apps.map((a) => ({ id: a.id, name: a.name })),
+    models: routes.map((r) => r.name),
+  };
+  return htmlResponse(activityPage(user, act, view));
+}
+
+function readAppForm(form: FormData, allowed: string[]): AppInput | null {
+  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  const raw = String(form.get("daily_requests") ?? "").trim();
+  const daily = raw === "" ? NaN : Number(raw);
+  if (!name || !Number.isInteger(daily) || daily < 1 || daily > 100_000) return null;
+  const models = form
+    .getAll("models")
+    .map(String)
+    .filter((m) => allowed.includes(m));
+  return { name, description: String(form.get("description") ?? "").trim().slice(0, 200), daily_requests: daily, models: [...new Set(models)] };
+}
+
+/** The app named in a form, if this person may change it: its owner, or any admin. */
+async function appFor(env: Env, user: User, id: string) {
+  const app = await getApp(env.DB, id);
+  if (!app) return null;
+  return app.owner === user.email || user.role === "admin" ? app : null;
+}
+
+async function appsView(env: Env, user: User, url: URL, routes: Route[], newKey?: string, message?: Flash, status = 200): Promise<Response> {
+  const everyone = user.role === "admin" && url.searchParams.get("all") === "1";
+  const apps = await listApps(env.DB, everyone ? null : user.email);
+  return htmlResponse(
+    appsPage({
+      user,
+      apps,
+      keys: await appKeys(env.DB, apps.map((a) => a.id)),
+      models: modelsFor(env, routes, user),
+      everyone,
+      newKey,
+      message: message ?? flashFrom(url),
+    }),
+    status,
   );
 }
 
@@ -185,7 +280,7 @@ async function status(env: Env, doFetch: Fetch, user: User, live: boolean): Prom
       detail: usage.error ? `Failed: ${usage.error}.` : `Worked: ${[...usage.today.values()].reduce((a, c) => a + c.requests, 0)} provider calls counted today.`,
     });
     const started = Date.now();
-    const r = await chatForUser(env, doFetch, user, { model: "hub-fast", messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 300 }, "dashboard-selfcheck");
+    const r = await chat(env, doFetch, { user, app: null, keyId: null, source: "selfcheck" }, { model: "hub-fast", messages: [{ role: "user", content: "Reply with the word ok." }], max_tokens: 300 });
     const b = r.body as any;
     checks.push({
       name: "Live: test call to hub-fast",
@@ -215,11 +310,12 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
 
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } });
+  if (path === "/theme.js") return new Response(THEME_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
   if (path === "/app.js") return new Response(APP_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
   if (path === "/favicon.ico") return new Response(null, { status: 204 });
   if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain" } });
   if (missingSecrets(env).length) return htmlResponse(lockedPage(), 503);
-  if (path.startsWith("/v1/")) return handleApi(env, doFetch, request, url);
+  if (path.startsWith("/v1/")) return handleApi(env, doFetch, request, url, path);
 
   if (path === "/auth/login") return startSignIn(env, url);
   if (path === "/auth/callback") {
@@ -239,7 +335,52 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   }
   if (request.method === "POST" && !sameOrigin(request, url)) return htmlResponse(signInPage("That form didn't come from this site."), 403);
 
-  if (path === "/" && request.method === "GET") return overview(env, doFetch, user, url);
+  const routes = await listRoutes(env.DB);
+  if (path === "/" && request.method === "GET") return overview(env, doFetch, user, routes);
+  if (path === "/connect" && request.method === "GET") return htmlResponse(connectPage(user, url.origin, routes, modelsFor(env, routes, user)));
+  if (path === "/activity" && request.method === "GET") return activityView(env, user, url, routes);
+
+  if (path === "/apps" && request.method === "GET") return appsView(env, user, url, routes);
+  if (path === "/apps" && request.method === "POST") {
+    const input = readAppForm(await request.formData(), modelsFor(env, routes, user));
+    if (!input) return redirect("/apps?m=app-bad");
+    const made = await createApp(env.DB, user.email, input);
+    if ("error" in made) return appsView(env, user, url, routes, undefined, { text: made.error, bad: true }, 400);
+    return redirect(`/apps?m=app-saved#${made.id}`);
+  }
+  if (path === "/apps/key" && request.method === "POST") {
+    const form = await request.formData();
+    const app = await appFor(env, user, String(form.get("app") ?? ""));
+    if (!app) return redirect("/apps?m=app-missing");
+    const name = String(form.get("name") ?? "").trim().slice(0, 40) || "key";
+    // The key belongs to the app's owner, so an admin making one for someone's app makes it in the owner's name.
+    const made = await createKey(env.DB, app.owner, name, app.id);
+    const back = new URL(url);
+    if (app.owner !== user.email) back.searchParams.set("all", "1");
+    if ("error" in made) return appsView(env, user, back, routes, undefined, { text: made.error, bad: true }, 400);
+    return appsView(env, user, back, routes, made.key);
+  }
+  if (path === "/apps/revoke-key" && request.method === "POST") {
+    const id = String((await request.formData()).get("id") ?? "");
+    await revokeKey(env.DB, user.email, id, user.role === "admin" ? null : user.email);
+    return redirect("/apps?m=revoked");
+  }
+  if (path === "/apps/update" && request.method === "POST") {
+    const form = await request.formData();
+    const app = await appFor(env, user, String(form.get("app") ?? ""));
+    if (!app) return redirect("/apps?m=app-missing");
+    const owner = app.owner === user.email ? user : await getUser(env.DB, app.owner);
+    const input = readAppForm(form, owner ? modelsFor(env, routes, owner) : []);
+    if (!input) return redirect("/apps?m=app-bad");
+    await updateApp(env.DB, user.email, app.id, { ...input, disabled: form.get("disabled") === "1" });
+    return redirect(`/apps?m=app-saved${app.owner !== user.email ? "&all=1" : ""}#${app.id}`);
+  }
+  if (path === "/apps/remove" && request.method === "POST") {
+    const app = await appFor(env, user, String((await request.formData()).get("app") ?? ""));
+    if (!app) return redirect("/apps?m=app-missing");
+    await removeApp(env.DB, user.email, app.id);
+    return redirect(`/apps?m=app-removed${app.owner !== user.email ? "&all=1" : ""}`);
+  }
 
   if (path === "/keys" && request.method === "GET") return htmlResponse(keysPage(user, await listKeys(env.DB, user.email), url.origin, undefined, flashFrom(url)));
   if (path === "/keys" && request.method === "POST") {
@@ -257,19 +398,19 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   }
 
   if (path === "/playground") {
-    const models = modelsFor(env, user);
-    if (request.method === "GET") return htmlResponse(playgroundPage(user, models, { model: models[0] ?? "hub-fast", system: "", prompt: "" }));
+    const models = modelsFor(env, routes, user);
+    if (request.method === "GET") return htmlResponse(playgroundPage(user, models, routes, { model: models[0] ?? "hub-fast", system: "", prompt: "" }));
     if (request.method === "POST") {
       const form = await request.formData();
       const model = String(form.get("model") ?? "");
       const system = String(form.get("system") ?? "").trim().slice(0, 2000);
       const prompt = String(form.get("prompt") ?? "").slice(0, 8000);
-      if (!prompt.trim()) return htmlResponse(playgroundPage(user, models, { model, system, prompt }, { ok: false, text: "Write a message first.", meta: "" }));
+      if (!prompt.trim()) return htmlResponse(playgroundPage(user, models, routes, { model, system, prompt }, { ok: false, text: "Write a message first.", meta: "" }));
       const messages = [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }];
       const body: Record<string, unknown> = { model, messages, max_tokens: 2048 };
       if (model === "hub-json") body.response_format = { type: "json_object" };
       const started = Date.now();
-      const result = await chatForUser(env, doFetch, user, body, "dashboard-playground");
+      const result = await chat(env, doFetch, { user, app: null, keyId: null, source: "playground" }, body, routes);
       const b = result.body as any;
       const ok = result.status === 200;
       const text = ok
@@ -278,7 +419,7 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
       const meta = ok
         ? `${b?.model ?? model} · ${b?.usage?.prompt_tokens ?? "?"} tokens in, ${b?.usage?.completion_tokens ?? "?"} out · ${((Date.now() - started) / 1000).toFixed(1)} s`
         : `HTTP ${result.status}`;
-      return htmlResponse(playgroundPage(user, models, { model, system, prompt }, { ok, text, meta }));
+      return htmlResponse(playgroundPage(user, models, routes, { model, system, prompt }, { ok, text, meta }));
     }
   }
 
@@ -320,14 +461,19 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
 
   if (path === "/limits" && request.method === "GET") {
     const rows = limitRows(withOverrides(DEFAULT_LIMITS, await listLimitOverrides(env.DB)), new Map(), new Map());
-    return htmlResponse(limitsPage(user, rows, flashFrom(url)));
+    return htmlResponse(limitsPage(user, routes, rows, flashFrom(url)));
   }
   if (path === "/limits" && request.method === "POST") {
     const form = await request.formData();
     const provider = String(form.get("provider") ?? "");
     const model = String(form.get("model") ?? "");
-    if (!DEFAULT_LIMITS.some((l) => l.provider === provider && l.model === model)) return redirect("/limits");
+    const overrides = await listLimitOverrides(env.DB);
+    const added = overrides.find((o) => o.extra === 1 && o.provider === provider && o.model === model);
+    if (!DEFAULT_LIMITS.some((l) => l.provider === provider && l.model === model) && !added) return redirect("/limits");
     await saveLimitOverride(env.DB, user.email, {
+      routes: added?.routes ?? null,
+      console: added?.console ?? null,
+      extra: added ? 1 : 0,
       provider,
       model,
       rpm: parseLimit(form.get("rpm")),
@@ -338,6 +484,46 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
     });
     return redirect("/limits?m=limit-saved");
   }
+  if (path === "/limits/add" && request.method === "POST") {
+    const form = await request.formData();
+    const provider = String(form.get("provider") ?? "").trim().toLowerCase().slice(0, 40);
+    const model = String(form.get("model") ?? "").trim().slice(0, 80);
+    const consoleUrl = String(form.get("console") ?? "").trim().slice(0, 200);
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(provider) || !model || (consoleUrl && !/^https:\/\/[^\s"'<>]+$/.test(consoleUrl))) return redirect("/limits?m=provider-bad");
+    if (DEFAULT_LIMITS.some((l) => l.provider === provider && l.model === model)) return redirect("/limits?m=limit-saved");
+    const routesText = String(form.get("routes") ?? "")
+      .split(",")
+      .map((r) => r.trim())
+      .filter((r) => routes.some((x) => x.name === r))
+      .join(",");
+    await saveLimitOverride(env.DB, user.email, {
+      provider,
+      model,
+      rpm: null,
+      rpd: parseLimit(form.get("rpd")),
+      tpm: null,
+      tpd: parseLimit(form.get("tpd")),
+      note: null,
+      routes: routesText,
+      console: consoleUrl || null,
+      extra: 1,
+    });
+    return redirect("/limits?m=provider-added");
+  }
+  if (path === "/limits/route-add" && request.method === "POST") {
+    const form = await request.formData();
+    const r = await addRoute(env.DB, user.email, {
+      name: String(form.get("name") ?? "").trim().toLowerCase(),
+      private: form.get("private") === "1",
+      label: String(form.get("label") ?? "").trim().slice(0, 80),
+    });
+    return redirect(`/limits?m=${r}`);
+  }
+  if (path === "/limits/route" && request.method === "POST") {
+    const form = await request.formData();
+    await setRouteEnabled(env.DB, user.email, String(form.get("name") ?? ""), form.get("enabled") === "1");
+    return redirect("/limits?m=route-saved");
+  }
 
   if (path === "/status" && request.method === "GET") return status(env, doFetch, user, false);
   if (path === "/status" && request.method === "POST") return status(env, doFetch, user, true);
@@ -346,6 +532,11 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
 }
 
 export default {
+  /** Daily: drop call-log rows older than 30 days (wrangler.jsonc triggers.crons). */
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    const gone = await pruneLog(env.DB);
+    console.log(JSON.stringify({ evt: "hub.prune", rows: gone }));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       return await handle(request, env, fetch);

@@ -9,7 +9,8 @@ with one route per model name, built from this repo by `scripts/cloudflare_gatew
 [docs/setup.md](docs/setup.md). Keep this repo private (step 1 there).
 
 **Dashboard:** a small web app on Cloudflare's free Workers plan: sign in with Google, see how much of each free
-limit is left today, try the model names, make personal keys, and (admins) add people. Live at
+limit is left today, try the model names, register apps with their own keys and limits, watch every call on an
+Activity page, and (admins) add people, models and providers. Live at
 https://llm-hub-dashboard.sagebold99.workers.dev (sign-in works; usage numbers wait on one more token). Setup and how it works:
 [docs/dashboard.md](docs/dashboard.md).
 
@@ -47,7 +48,7 @@ script).
 | 3 | Weekly usage report per app, job and provider | built (`scripts/usage.py`, weekly workflow) |
 | 4 | Shared Python and TypeScript clients; guides for LinkAgent, the router and Autodev; Claude-format endpoint | built ([docs/apps.md](docs/apps.md)) |
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
-| + | Dashboard: Google sign-in, free limits left, playground, personal keys, users (Cloudflare Worker + D1, free) | live; usage numbers wait on `CF_ANALYTICS_TOKEN` ([docs/dashboard.md](docs/dashboard.md)) |
+| + | Dashboard: Google sign-in, free limits left, playground, apps with own keys and limits, Activity (calls, failures, speed), Connect, users, platforms (Cloudflare Worker + D1, free) | live; usage numbers wait on `CF_ANALYTICS_TOKEN` ([docs/dashboard.md](docs/dashboard.md)) |
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 
 Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in

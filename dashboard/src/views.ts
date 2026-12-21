@@ -1,76 +1,137 @@
-// Server-rendered pages. The only script is /app.js (copy buttons and confirm prompts); every action is a plain form,
-// so the pages work with a strict Content-Security-Policy and nothing secret ever reaches the browser.
+// Every page the dashboard serves, as server-rendered HTML in AI Academy's look: the same indigo palette (oklch),
+// the gradient logo tile, a sidebar with sections, rounded cards with icon tiles, and light and dark themes.
+// Values go through html``, which escapes them. The only scripts are /theme.js (sets the theme before the page
+// paints) and /app.js (copy buttons, confirm prompts, theme toggle); both are same-origin, so the CSP stays strict.
 
-import type { ApiKey, Usage, User } from "./db.ts";
+import type { ApiKey, AppRow, Activity, Group, Route, Usage, User } from "./db.ts";
 import type { LimitRow } from "./limits.ts";
-import { ROUTES } from "./env.ts";
-import type { Safe } from "./util.ts";
-import { formatNumber, html } from "./util.ts";
+import { formatNumber as n, html, Safe } from "./util.ts";
 
 export const CSS = `
-:root{color-scheme:light dark;--bg:#f7f7fa;--card:#fff;--fg:#17171c;--muted:#686874;--line:#e3e3ea;--soft:#f0f1f6;--accent:#4553e0;--accent-soft:#eceefe;--ok:#1d8a4e;--warn:#b56a00;--bad:#c4372b;--radius:12px;--shadow:0 1px 2px rgba(20,20,40,.06),0 2px 8px rgba(20,20,40,.04)}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1014;--card:#17181d;--fg:#ececf1;--muted:#9a9aa6;--line:#2a2b33;--soft:#1e1f26;--accent:#8c97ff;--accent-soft:#232644;--ok:#4cc38a;--warn:#f0a73a;--bad:#ff6b5e;--shadow:none}}
+:root{--bg:oklch(0.99 0 0);--fg:oklch(0.17 0.01 270);--card:oklch(1 0 0);--muted:oklch(0.96 0.005 270);--muted-fg:oklch(0.45 0.02 270);
+--primary:oklch(0.47 0.2 275);--primary-fg:oklch(0.99 0 0);--secondary:oklch(0.95 0.01 270);--accent:oklch(0.95 0.02 275);--accent-fg:oklch(0.2 0.05 275);
+--danger:oklch(0.55 0.22 27);--border:oklch(0.9 0.01 270);--input:oklch(0.86 0.01 270);--ring:oklch(0.55 0.2 275);--ok:oklch(0.6 0.15 155);--warn:oklch(0.75 0.15 75);
+--code-bg:oklch(0.2 0.02 270);--code-fg:oklch(0.93 0.01 270);color-scheme:light}
+:root.dark{--bg:oklch(0.15 0.01 270);--fg:oklch(0.96 0.005 270);--card:oklch(0.19 0.012 270);--muted:oklch(0.23 0.012 270);--muted-fg:oklch(0.72 0.02 270);
+--primary:oklch(0.72 0.16 275);--primary-fg:oklch(0.15 0.02 275);--secondary:oklch(0.26 0.012 270);--accent:oklch(0.27 0.03 275);--accent-fg:oklch(0.96 0.01 275);
+--danger:oklch(0.65 0.2 25);--border:oklch(0.3 0.012 270);--input:oklch(0.34 0.012 270);--ring:oklch(0.72 0.16 275);--ok:oklch(0.72 0.16 155);--warn:oklch(0.8 0.14 80);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not(.light){--bg:oklch(0.15 0.01 270);--fg:oklch(0.96 0.005 270);--card:oklch(0.19 0.012 270);--muted:oklch(0.23 0.012 270);--muted-fg:oklch(0.72 0.02 270);
+--primary:oklch(0.72 0.16 275);--primary-fg:oklch(0.15 0.02 275);--secondary:oklch(0.26 0.012 270);--accent:oklch(0.27 0.03 275);--accent-fg:oklch(0.96 0.01 275);
+--danger:oklch(0.65 0.2 25);--border:oklch(0.3 0.012 270);--input:oklch(0.34 0.012 270);--ring:oklch(0.72 0.16 275);--ok:oklch(0.72 0.16 155);--warn:oklch(0.8 0.14 80);color-scheme:dark}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
-a{color:var(--accent)}code,pre{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-header.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
-.bar{max-width:1080px;margin:0 auto;padding:.6rem 1rem;display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
-.brand{font-weight:700;text-decoration:none;color:var(--fg);display:flex;align-items:center;gap:.45rem}
-.brand i{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--accent),#9b5de5);display:inline-block}
-nav.tabs{display:flex;gap:.2rem;overflow-x:auto;flex:1;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}
-nav.tabs a{padding:.4rem .7rem;border-radius:8px;color:var(--muted);text-decoration:none;white-space:nowrap;font-weight:500}
-nav.tabs a.on{background:var(--accent-soft);color:var(--accent)}nav.tabs a:hover{color:var(--fg)}
-.who{display:flex;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted)}
-main{max-width:1080px;margin:0 auto;padding:1.2rem 1rem 3rem}
-h1{font-size:1.4rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:1.8rem 0 .6rem}.lead{color:var(--muted);margin:0 0 1.2rem}
-.muted{color:var(--muted)}.small{font-size:.85rem}.nowrap{white-space:nowrap}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:1rem;box-shadow:var(--shadow)}
-.stack>*+*{margin-top:.8rem}
-.grid{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-.stat b{display:block;font-size:1.6rem;line-height:1.2;margin:.15rem 0}
-.meter{height:6px;border-radius:4px;background:var(--soft);overflow:hidden;margin:.35rem 0}.meter i{display:block;height:100%;background:var(--ok);border-radius:4px}
-.meter i.warn{background:var(--warn)}.meter i.bad{background:var(--bad)}
+body{margin:0;font:14px/1.55 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased}
+a{color:var(--primary);text-decoration:none}a:hover{text-decoration:underline}
+code,pre,.mono{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+:not(pre)>code{background:var(--muted);border-radius:.3rem;padding:.08rem .35rem}
+svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.shell{display:flex;min-height:100vh}
+aside.side{position:sticky;top:0;height:100vh;width:256px;flex:none;display:flex;flex-direction:column;gap:1.4rem;padding:1rem;border-right:1px solid var(--border);background:color-mix(in oklch,var(--muted) 25%,transparent)}
+.logo{display:inline-flex;align-items:center;gap:.5rem;font-weight:600;letter-spacing:-.01em;color:var(--fg);font-size:15px}.logo:hover{text-decoration:none}
+.logo .tile{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:#fff;background:linear-gradient(135deg,#6366f1,#8b5cf6,#d946ef);box-shadow:0 1px 3px rgb(139 92 246/.3);transition:transform .2s}
+.logo:hover .tile{transform:rotate(6deg)}
+.side-top{display:flex;align-items:center;justify-content:space-between;padding:0 .25rem}
+nav.nav{display:flex;flex-direction:column;gap:1.1rem;flex:1;overflow-y:auto}
+nav.nav p{margin:0;padding:0 .75rem .25rem;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:color-mix(in oklch,var(--muted-fg) 80%,transparent)}
+nav.nav a{display:flex;align-items:center;gap:.6rem;padding:.5rem .75rem;border-radius:8px;color:var(--muted-fg);font-size:14px}
+nav.nav a:hover{background:var(--accent);color:var(--accent-fg);text-decoration:none}
+nav.nav a.on{background:color-mix(in oklch,var(--primary) 10%,transparent);color:var(--primary);font-weight:500}
+.me{display:flex;flex-direction:column;gap:.6rem;border:1px solid var(--border);border-radius:12px;padding:.75rem;background:color-mix(in oklch,var(--muted) 30%,transparent)}
+.me .who{display:flex;align-items:center;gap:.6rem;min-width:0}.me .who>span:last-child{min-width:0}
+.avatar{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:50%;font-size:12px;font-weight:600;color:#fff;background:linear-gradient(135deg,#6366f1,#d946ef)}
+.trunc{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar{display:none}
+main{min-width:0;flex:1;padding:2.5rem}
+.wrap{max-width:72rem;margin:0 auto;display:flex;flex-direction:column;gap:1.75rem}
+.head h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2}.head p{margin:.3rem 0 0;color:var(--muted-fg);max-width:46rem}
+h2{margin:0 0 .75rem;font-size:17px;font-weight:600;letter-spacing:-.01em}
+.muted{color:var(--muted-fg)}.small{font-size:12.5px}.nowrap{white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1.25rem;box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.card.flush{padding:0;overflow:hidden}
+.stack>*+*{margin-top:.75rem}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.grid2{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.stat{display:flex;align-items:center;gap:1rem}
+.icotile{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:10px;background:color-mix(in oklch,var(--primary) 10%,transparent);color:var(--primary)}
+.icotile svg.i{width:20px;height:20px}
+.stat b{display:block;font-size:24px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}.stat span{display:block;margin-top:.3rem;font-size:12px;color:var(--muted-fg)}
+.link-card{display:flex;gap:.9rem;align-items:flex-start;color:var(--fg);transition:border-color .15s}.link-card:hover{border-color:var(--primary);text-decoration:none}
+.link-card b{display:block;font-weight:600}.link-card span span{display:block;color:var(--muted-fg);font-size:13px}
+.meter{height:6px;border-radius:99px;background:var(--muted);overflow:hidden;margin:.4rem 0 .2rem}.meter i{display:block;height:100%;background:var(--primary);border-radius:99px}
+.meter i.warn{background:var(--warn)}.meter i.bad{background:var(--danger)}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-weight:600;font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}tr:last-child td{border-bottom:0}
-td.num,th.num{text-align:right;white-space:nowrap}
-.badge{display:inline-block;font-size:.72rem;font-weight:600;padding:.05rem .45rem;border-radius:999px;background:var(--soft);color:var(--muted);vertical-align:middle}
-.badge.admin{background:var(--accent-soft);color:var(--accent)}.badge.off{background:#c4372b22;color:var(--bad)}.badge.ok{background:#1d8a4e22;color:var(--ok)}
-.flash{border-radius:10px;padding:.7rem .9rem;margin:0 0 1rem;background:var(--accent-soft);color:var(--fg);border:1px solid var(--line)}
-.flash.bad{background:#c4372b18;border-color:#c4372b55}
-form.inline{display:inline}.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end}
-label.f{display:flex;flex-direction:column;gap:.25rem;font-size:.82rem;color:var(--muted);font-weight:500}
-input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .6rem;min-height:2.4rem}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
-textarea{width:100%;min-height:7rem;resize:vertical}
-button,.btn{font:inherit;font-weight:600;cursor:pointer;border-radius:8px;padding:.5rem 1rem;min-height:2.4rem;border:1px solid transparent;background:var(--accent);color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:.4rem}
-button.ghost,.btn.ghost{background:transparent;color:var(--accent);border-color:var(--line)}
-button.danger{background:transparent;color:var(--bad);border-color:var(--line)}
-button.small{padding:.25rem .6rem;min-height:2rem;font-size:.85rem}
-pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.8rem;margin:.4rem 0;overflow:auto}
-.codebox{position:relative}.codebox button.copy{position:absolute;top:.45rem;right:.45rem}
-.secret{font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:.7rem;background:var(--soft);border:1px dashed var(--accent);border-radius:10px;word-break:break-all}
-.users{display:grid;gap:.8rem}
-.user-head{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center}
-.user-head b{word-break:break-all}
-details summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:.9rem;margin-top:.5rem}
-.check{display:flex;gap:.6rem;align-items:flex-start;padding:.55rem 0;border-bottom:1px solid var(--line)}.check:last-child{border-bottom:0}
-.dot{width:10px;height:10px;border-radius:50%;margin-top:.45rem;flex:none;background:var(--muted)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
-.days{display:flex;gap:.35rem;align-items:flex-end;height:70px;margin-top:.5rem}.days div{flex:1;display:flex;flex-direction:column;align-items:center;gap:.2rem;height:100%;justify-content:flex-end}
-.days span.b{width:100%;max-width:34px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px;opacity:.85}.days small{font-size:.7rem;color:var(--muted)}
-.signin{max-width:420px;margin:12vh auto;text-align:center}.signin .card{padding:2rem 1.5rem}
-@media (max-width:640px){h1{font-size:1.2rem}.who .email{display:none}main{padding:1rem .75rem 3rem}.hide-sm{display:none}}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.65rem .9rem;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-weight:500;font-size:12px;color:var(--muted-fg);background:color-mix(in oklch,var(--muted) 50%,transparent)}tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.badge{display:inline-flex;align-items:center;border-radius:99px;padding:.05rem .5rem;font-size:11.5px;font-weight:500;background:var(--secondary);color:var(--fg);vertical-align:middle;white-space:nowrap}
+.badge.p{background:color-mix(in oklch,var(--primary) 12%,transparent);color:var(--primary)}
+.badge.bad{background:color-mix(in oklch,var(--danger) 15%,transparent);color:var(--danger)}
+.badge.ok{background:color-mix(in oklch,var(--ok) 15%,transparent);color:var(--ok)}
+.badge.warn{background:color-mix(in oklch,var(--warn) 20%,transparent);color:color-mix(in oklch,var(--warn) 60%,var(--fg))}
+.flash{border-radius:12px;padding:.8rem 1rem;background:color-mix(in oklch,var(--primary) 8%,transparent);border:1px solid color-mix(in oklch,var(--primary) 25%,transparent)}
+.flash.bad{background:color-mix(in oklch,var(--danger) 8%,transparent);border-color:color-mix(in oklch,var(--danger) 30%,transparent)}
+form.inline{display:inline}.row{display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end}
+label.f{display:flex;flex-direction:column;gap:.3rem;font-size:12.5px;font-weight:500;color:var(--muted-fg)}
+label.c{display:inline-flex;align-items:center;gap:.4rem;font-size:13px;margin-right:.75rem}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--input);border-radius:8px;padding:.45rem .65rem;min-height:36px}
+input[type=checkbox]{min-height:0;accent-color:var(--primary)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--ring);outline-offset:1px}
+textarea{width:100%;min-height:8rem;resize:vertical}
+.btn,button{font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;border-radius:8px;height:36px;padding:0 1rem;border:1px solid transparent;background:var(--primary);color:var(--primary-fg);display:inline-flex;align-items:center;justify-content:center;gap:.45rem;white-space:nowrap}
+.btn:hover,button:hover{text-decoration:none;filter:brightness(1.08)}
+.btn.outline,button.outline{background:var(--bg);color:var(--fg);border-color:var(--border)}.btn.outline:hover,button.outline:hover{background:var(--accent);filter:none}
+.btn.ghost,button.ghost{background:transparent;color:var(--muted-fg)}.btn.ghost:hover,button.ghost:hover{background:var(--accent);color:var(--accent-fg);filter:none}
+button.danger{background:transparent;color:var(--danger);border-color:var(--border)}button.danger:hover{background:color-mix(in oklch,var(--danger) 8%,transparent);filter:none}
+.btn.sm,button.sm{height:30px;padding:0 .7rem;font-size:12.5px}.btn.icon,button.icon{width:36px;padding:0}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--border);border-radius:12px;padding:.9rem 1rem;margin:0;overflow:auto}
+.codebox{position:relative}.codebox button.copy{position:absolute;top:.5rem;right:.5rem}
+.answer{white-space:pre-wrap;word-break:break-word;background:var(--muted);border-radius:12px;padding:1rem;margin:0}
+.secret{font-family:"Geist Mono",ui-monospace,monospace;font-size:13.5px;padding:.8rem;background:var(--muted);border:1px dashed var(--primary);border-radius:10px;word-break:break-all}
+.split{display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;align-items:center}
+details>summary{cursor:pointer;color:var(--primary);font-weight:500;font-size:13px;list-style:none;margin-top:.6rem}details>summary::-webkit-details-marker{display:none}
+.check{display:flex;gap:.75rem;align-items:flex-start;padding:.7rem 0;border-bottom:1px solid var(--border)}.check:last-child{border-bottom:0}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:.4rem;flex:none;background:var(--muted-fg)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--danger)}.dot.warn{background:var(--warn)}
+.bars{display:flex;gap:4px;align-items:flex-end;height:96px;margin-top:.5rem}
+.bars>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;min-width:0}
+.bars .col{width:100%;max-width:30px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden;min-height:2px;background:var(--muted)}
+.bars .b{display:block;background:var(--primary);opacity:.85}.bars .e{display:block;background:var(--danger)}
+.bars small{font-size:10.5px;color:var(--muted-fg)}
+.tabs{display:inline-flex;gap:.25rem;padding:.25rem;border-radius:10px;background:var(--muted)}.tabs a{padding:.3rem .75rem;border-radius:8px;color:var(--muted-fg);font-size:13px}
+.tabs a.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgb(0 0 0/.06)}.tabs a:hover{text-decoration:none;color:var(--fg)}
+.hero{position:relative;overflow:hidden}
+.grid-bg{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,color-mix(in oklch,var(--fg) 6%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in oklch,var(--fg) 6%,transparent) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(ellipse at top,black 30%,transparent 75%);mask-image:radial-gradient(ellipse at top,black 30%,transparent 75%)}
+.signin{min-height:100vh;display:grid;place-items:center;padding:1.5rem}.signin .card{position:relative;max-width:420px;width:100%;padding:2rem;text-align:center}
+.fade{animation:fade-up .45s cubic-bezier(.2,.7,.2,1) both}@keyframes fade-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+svg.sun{display:none}:root.dark svg.sun{display:block}:root.dark svg.moon{display:none}
+@media (prefers-color-scheme:dark){:root:not(.light) svg.sun{display:block}:root:not(.light) svg.moon{display:none}}
+@media (max-width:860px){.shell{display:block}aside.side{display:none}
+.topbar{display:flex;position:sticky;top:0;z-index:40;align-items:center;justify-content:space-between;height:56px;padding:0 1rem;border-bottom:1px solid var(--border);background:color-mix(in oklch,var(--bg) 85%,transparent);backdrop-filter:blur(12px)}
+.topbar details>summary{margin:0;color:var(--fg)}
+.topbar .sheet{position:absolute;left:0;right:0;top:56px;background:var(--bg);border-bottom:1px solid var(--border);padding:1rem;display:flex;flex-direction:column;gap:1rem;max-height:calc(100vh - 56px);overflow:auto}
+main{padding:1.25rem 1rem 3rem}.head h1{font-size:22px}.hide-sm{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
+
+export const THEME_JS = `(function(){try{var t=localStorage.getItem("hub-theme");if(t==="dark"||t==="light")document.documentElement.classList.add(t)}catch(e){}})();`;
 
 export const APP_JS = `
 document.addEventListener("click", function (e) {
+  var t = e.target.closest && e.target.closest("[data-theme-toggle]");
+  if (t) {
+    e.preventDefault();
+    var root = document.documentElement;
+    var dark = root.classList.contains("dark") || (!root.classList.contains("light") && matchMedia("(prefers-color-scheme: dark)").matches);
+    root.classList.remove("dark", "light");
+    root.classList.add(dark ? "light" : "dark");
+    try { localStorage.setItem("hub-theme", dark ? "light" : "dark"); } catch (err) {}
+    return;
+  }
   var b = e.target.closest && e.target.closest("button.copy");
   if (!b) return;
   e.preventDefault();
   var el = document.getElementById(b.getAttribute("data-copy"));
   if (!el || !navigator.clipboard) return;
   navigator.clipboard.writeText(el.textContent.trim()).then(function () {
-    var t = b.textContent; b.textContent = "Copied"; setTimeout(function () { b.textContent = t; }, 1500);
+    var old = b.textContent; b.textContent = "Copied"; setTimeout(function () { b.textContent = old; }, 1500);
   });
 });
 document.addEventListener("submit", function (e) {
@@ -79,33 +140,160 @@ document.addEventListener("submit", function (e) {
 });
 `;
 
+// ---------------------------------------------------------------- icons (Lucide shapes, ISC licence)
+
+const ICONS: Record<string, Safe> = {
+  overview: html`<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`,
+  playground: html`<path d="M7 8h10"/><path d="M7 12h6"/><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`,
+  apps: html`<rect width="8" height="8" x="3" y="3" rx="2"/><rect width="8" height="8" x="13" y="3" rx="2"/><rect width="8" height="8" x="3" y="13" rx="2"/><path d="M17 13v8"/><path d="M13 17h8"/>`,
+  keys: html`<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>`,
+  connect: html`<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>`,
+  activity: html`<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>`,
+  users: html`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`,
+  platforms: html`<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>`,
+  status: html`<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>`,
+  gauge: html`<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>`,
+  zap: html`<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>`,
+  alert: html`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`,
+  coins: html`<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>`,
+  sun: html`<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>`,
+  moon: html`<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>`,
+  menu: html`<path d="M4 12h16"/><path d="M4 18h16"/><path d="M4 6h16"/>`,
+  hub: html`<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>`,
+};
+
+function icon(name: string, extra = ""): Safe {
+  return html`<svg class="i ${extra}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+}
+
+// ---------------------------------------------------------------- shell
+
 export type Flash = { text: string; bad?: boolean };
 
-export function page(title: string, user: User | null, active: string, body: Safe, flash?: Flash): string {
-  const tab = (href: string, name: string, label: string) => html`<a href="${href}" class="${active === name ? "on" : ""}">${label}</a>`;
-  const header = user
-    ? html`<header class="top"><div class="bar">
-        <a class="brand" href="/"><i></i>LLM hub</a>
-        <nav class="tabs">
-          ${tab("/", "overview", "Overview")}${tab("/playground", "playground", "Playground")}${tab("/keys", "keys", "My keys")}
-          ${user.role === "admin" ? html`${tab("/users", "users", "Users")}${tab("/limits", "limits", "Limits")}${tab("/status", "status", "Setup")}` : ""}
-        </nav>
-        <div class="who"><span class="email">${user.email}</span>${user.role === "admin" ? html`<span class="badge admin">admin</span>` : ""}
-          <form class="inline" method="post" action="/auth/logout"><button class="ghost small">Sign out</button></form></div>
-      </div></header>`
-    : "";
-  return `<!doctype html>${html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${title} · LLM hub</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body>${header}<main>${flash ? html`<div class="flash ${flash.bad ? "bad" : ""}" role="status">${flash.text}</div>` : ""}${body}</main></body></html>`}`;
+const NAV: { label: string; admin?: boolean; items: [string, string, string][] }[] = [
+  {
+    label: "Use",
+    items: [
+      ["/", "overview", "Overview"],
+      ["/playground", "playground", "Playground"],
+      ["/apps", "apps", "Apps"],
+      ["/keys", "keys", "My keys"],
+      ["/connect", "connect", "Connect"],
+    ],
+  },
+  { label: "Watch", items: [["/activity", "activity", "Activity"]] },
+  {
+    label: "Admin",
+    admin: true,
+    items: [
+      ["/users", "users", "Users"],
+      ["/limits", "platforms", "Platforms"],
+      ["/status", "status", "Setup"],
+    ],
+  },
+];
+
+function logo(): Safe {
+  return html`<a class="logo" href="/"><span class="tile">${icon("hub")}</span><span>LLM hub</span></a>`;
 }
+
+function themeButton(): Safe {
+  return html`<button type="button" class="ghost icon" data-theme-toggle aria-label="Switch light or dark">${icon("moon", "moon")}${icon("sun", "sun")}</button>`;
+}
+
+function initials(email: string): string {
+  return email
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("");
+}
+
+function navList(user: User, active: string): Safe {
+  return html`<nav class="nav">${NAV.filter((s) => !s.admin || user.role === "admin").map(
+    (s) =>
+      html`<div><p>${s.label}</p>${s.items.map(
+        ([href, key, label]) => html`<a href="${href}" class="${active === key ? "on" : ""}" ${active === key ? html`aria-current="page"` : ""}>${icon(key)}${label}</a>`,
+      )}</div>`,
+  )}</nav>`;
+}
+
+function mePanel(user: User): Safe {
+  return html`<div class="me">
+    <div class="who"><span class="avatar">${initials(user.email)}</span><span><span class="trunc small" style="font-weight:500">${user.email}</span>
+      <span class="trunc small muted">${user.role === "admin" ? "Admin" : "Member"} · ${n(user.daily_requests)} calls a day</span></span></div>
+    <form method="post" action="/auth/logout"><button class="outline sm" style="width:100%">Sign out</button></form>
+  </div>`;
+}
+
+export function page(title: string, user: User | null, active: string, body: Safe, flash?: Flash): string {
+  const flashBox = flash ? html`<div class="flash ${flash.bad ? "bad" : ""}" role="status">${flash.text}</div>` : "";
+  const inner = user
+    ? html`<div class="shell">
+        <header class="topbar">${logo()}<div class="row" style="gap:.25rem;align-items:center">${themeButton()}
+          <details><summary class="btn ghost icon" aria-label="Menu">${icon("menu")}</summary><div class="sheet">${navList(user, active)}${mePanel(user)}</div></details></div></header>
+        <aside class="side"><div class="side-top">${logo()}${themeButton()}</div>${navList(user, active)}${mePanel(user)}</aside>
+        <main><div class="wrap fade">${flashBox}${body}</div></main>
+      </div>`
+    : html`<div class="signin hero"><div class="grid-bg"></div>${flashBox}${body}</div>`;
+  return `<!doctype html>${html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${title} · LLM hub</title><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>${inner}</body></html>`}`;
+}
+
+function head(title: string, lead: string | Safe, right: Safe | "" = ""): Safe {
+  return html`<div class="split head"><div><h1>${title}</h1><p>${lead}</p></div>${right}</div>`;
+}
+
+function flashBox(message?: Flash): Safe | "" {
+  return message ? html`<div class="flash ${message.bad ? "bad" : ""}" role="status">${message.text}</div>` : "";
+}
+
+function codebox(id: string, text: string): Safe {
+  return html`<div class="codebox"><pre id="${id}">${text}</pre><button class="copy outline sm" data-copy="${id}">Copy</button></div>`;
+}
+
+function meter(share: number | null): Safe {
+  if (share === null) return html`<span class="muted small">limit unknown</span>`;
+  const pct = Math.round(share * 100);
+  const tone = pct >= 90 ? "bad" : pct >= 70 ? "warn" : "";
+  return html`<div class="meter" title="${pct}% used"><i class="${tone}" style="width:${Math.max(pct, 2)}%"></i></div><span class="small muted">${pct}% used</span>`;
+}
+
+function used(value: number, limit: number | null): Safe {
+  return limit === null ? html`${n(value)} <span class="muted">/ ?</span>` : html`${n(value)} <span class="muted">/ ${n(limit)}</span>`;
+}
+
+function stat(ic: string, value: string, label: string, extra: Safe | "" = ""): Safe {
+  return html`<div class="card"><div class="stat"><span class="icotile">${icon(ic)}</span><div><b>${value}</b><span>${label}</span></div></div>${extra}</div>`;
+}
+
+function ms(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "–";
+  return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`;
+}
+
+function when(iso: string | null | undefined): string {
+  return iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "never";
+}
+
+function bars(rows: { day: string; calls: number; errors: number }[], label: (day: string) => string): Safe {
+  const top = Math.max(1, ...rows.map((r) => r.calls));
+  return html`<div class="bars">${rows.map(
+    (r) =>
+      html`<div title="${r.day}: ${r.calls} calls, ${r.errors} failed"><small>${r.calls || ""}</small><span class="col" style="height:${Math.round((r.calls / top) * 70) + 2}px"><span class="b" style="flex:${Math.max(0, r.calls - r.errors)}"></span><span class="e" style="flex:${r.errors}"></span></span><small>${label(r.day)}</small></div>`,
+  )}</div>`;
+}
+
+// ---------------------------------------------------------------- sign in
 
 export function lockedPage(): string {
   return page(
     "Not set up",
     null,
     "",
-    html`<div class="signin"><div class="card"><h1>LLM hub</h1>
-      <p class="muted">This dashboard isn't set up yet, so it's locked. The steps are in docs/dashboard.md in the LLM-hub repo.</p></div></div>`,
+    html`<div class="card stack fade"><div>${logo()}</div><p class="muted">This dashboard isn't set up yet, so it's locked. The steps are in docs/dashboard.md in the LLM-hub repo.</p></div>`,
   );
 }
 
@@ -114,95 +302,112 @@ export function signInPage(reason?: string): string {
     "Sign in",
     null,
     "",
-    html`<div class="signin"><div class="card stack">
-      <h1>LLM hub</h1>
-      <p class="muted">One place for the hub's models: your calls, your keys, and how much of the free limits is left.</p>
+    html`<div class="card stack fade">
+      <div>${logo()}</div>
+      <h1 style="margin:.5rem 0 0;font-size:22px;letter-spacing:-.02em">One door to every model</h1>
+      <p class="muted" style="margin:0">Your calls, your apps and keys, and how much of the free limits is left.</p>
       ${reason ? html`<div class="flash bad">${reason}</div>` : ""}
-      <p><a class="btn" href="/auth/login">Sign in with Google</a></p>
-      <p class="muted small">Only Google accounts an admin has added can get in.</p>
-    </div></div>`,
+      <p style="margin:1.25rem 0 0"><a class="btn" href="/auth/login" style="width:100%">Sign in with Google</a></p>
+      <p class="muted small" style="margin:0">Only Google accounts an admin has added can get in.</p>
+    </div>`,
   );
 }
 
-function meter(share: number | null): Safe {
-  if (share === null) return html`<span class="muted small">limit unknown</span>`;
-  const pct = Math.round(share * 100);
-  const cls = pct >= 90 ? "bad" : pct >= 70 ? "warn" : "";
-  return html`<div class="meter" title="${pct}% used"><i class="${cls}" style="width:${Math.max(pct, 2)}%"></i></div><span class="small muted">${pct}% used</span>`;
-}
-
-function used(n: number, limit: number | null): Safe {
-  return limit === null
-    ? html`${formatNumber(n)} <span class="muted">/ ?</span>`
-    : html`${formatNumber(n)} <span class="muted">/ ${formatNumber(limit)}</span>`;
-}
-
-function days(history: (Usage & { day: string })[]): Safe {
-  const max = Math.max(1, ...history.map((h) => h.requests));
-  return html`<div class="days">${history.map(
-    (h) => html`<div title="${h.day}: ${h.requests} calls"><small>${h.requests || ""}</small><span class="b" style="height:${Math.round((h.requests / max) * 48) + 2}px"></span><small>${h.day.slice(8)}</small></div>`,
-  )}</div>`;
-}
+// ---------------------------------------------------------------- overview
 
 export function overviewPage(opts: {
   user: User;
   rows: LimitRow[];
   mine: Usage;
+  today: { calls: number; errors: number; p95: number | null };
   history: (Usage & { day: string })[];
   hubToday: { requests: number; tokens: number; errors: number };
   analyticsError: string | null;
   models: string[];
-  origin: string;
+  apps: number;
   setupGaps: string[];
 }): string {
-  const { user, rows, mine, hubToday } = opts;
+  const { user, rows, mine } = opts;
   const left = Math.max(0, user.daily_requests - mine.requests);
   const share = user.daily_requests ? Math.min(1, mine.requests / user.daily_requests) : 1;
   return page(
     "Overview",
     user,
     "overview",
-    html`<h1>Overview</h1>
-    <p class="lead">Your calls today, and how much of each provider's free limit is left.</p>
-    ${opts.setupGaps.length && user.role === "admin"
-      ? html`<div class="flash bad">Setup isn't finished: ${opts.setupGaps.join(", ")}. See <a href="/status">Setup</a>.</div>`
-      : ""}
+    html`${head("Overview", "Your calls today, your apps, and how much of each provider's free limit is left.")}
+    ${opts.setupGaps.length && user.role === "admin" ? html`<div class="flash bad">Setup isn't finished: ${opts.setupGaps.join(", ")}. See <a href="/status">Setup</a>.</div>` : ""}
     <div class="grid">
-      <div class="card stat"><span class="muted small">Your calls left today</span><b>${formatNumber(left)}</b>${meter(share)}<span class="small muted">of ${formatNumber(user.daily_requests)} a day · resets 5:30 AM IST</span></div>
-      <div class="card stat"><span class="muted small">Your tokens today</span><b>${formatNumber(mine.tokens_in + mine.tokens_out)}</b><span class="small muted">${formatNumber(mine.requests)} calls, ${formatNumber(mine.errors)} failed</span></div>
-      <div class="card stat"><span class="muted small">Hub calls today, everyone</span><b>${opts.analyticsError ? "–" : formatNumber(hubToday.requests)}</b><span class="small muted">${opts.analyticsError ? "usage numbers unavailable" : `${formatNumber(hubToday.tokens)} tokens, ${formatNumber(hubToday.errors)} errors`}</span></div>
-      <div class="card stat"><span class="muted small">Your last 7 days</span>${days(opts.history)}</div>
+      ${stat("gauge", n(left), `calls left today, of ${n(user.daily_requests)} · resets 5:30 AM IST`, meter(share))}
+      ${stat("zap", n(opts.today.calls), `your calls today · ${n(opts.today.errors)} failed`)}
+      ${stat("activity", ms(opts.today.p95), "the slowest 5% of your calls today took this long or more")}
+      ${stat("coins", n(mine.tokens_in + mine.tokens_out), "your tokens today · free plans, so $0")}
     </div>
-
-    <h2>Get started</h2>
-    <div class="card stack">
-      <p style="margin:0">Try a model on the <a href="/playground">Playground</a>, or <a href="/keys">make a key</a> and call the hub from your own code. It works with any OpenAI-compatible client at:</p>
-      <div class="codebox"><pre id="base">${opts.origin}/v1</pre><button class="copy ghost small" data-copy="base">Copy</button></div>
-      <p class="small muted" style="margin:0">Models open to you: ${opts.models.map((m, i) => html`${i ? ", " : ""}<code>${m}</code>`)}</p>
+    <div class="grid2">
+      <div class="card"><div class="split"><b>Your last 7 days</b><a class="small" href="/activity?range=7d">Activity</a></div>
+        ${bars(opts.history.map((h) => ({ day: h.day, calls: h.requests, errors: h.errors })), (d) => d.slice(8))}
+        <p class="small muted" style="margin:.5rem 0 0">Red is failed calls.</p></div>
+      <div class="card stack">
+        <b>Hub today, everyone</b>
+        ${
+          opts.analyticsError
+            ? html`<p class="muted small" style="margin:0">Couldn't read usage from Cloudflare: ${opts.analyticsError}.${user.role === "admin" ? html` <a href="/status">Setup</a> says how to fix it.` : ""}</p>`
+            : html`<div class="stat"><span class="icotile">${icon("platforms")}</span><div><b>${n(opts.hubToday.requests)}</b><span>provider calls through the gateways · ${n(opts.hubToday.tokens)} tokens, ${n(opts.hubToday.errors)} errors</span></div></div>`
+        }
+        <p class="small muted" style="margin:0">This counts AI Academy and any app that calls the gateways directly, not only calls made through this dashboard.</p>
+      </div>
     </div>
-
-    <h2>Free limits left</h2>
-    ${opts.analyticsError ? html`<div class="flash bad">Couldn't read usage from Cloudflare: ${opts.analyticsError}.${user.role === "admin" ? html` <a href="/status">Setup</a> says how to fix it.` : ""}</div>` : ""}
-    <div class="card scroll" style="padding:.3rem .4rem">
-    <table>
-      <thead><tr><th>Provider and model</th><th class="hide-sm">Used by</th><th class="num">Calls today</th><th class="num">Tokens today</th><th class="num">Last minute</th><th>Used</th></tr></thead>
-      <tbody>${rows.map(
-        (r) => html`<tr>
-          <td><b>${r.provider}</b> ${r.edited ? html`<span class="badge" title="edited by ${r.edited.by}">edited</span>` : ""}<br><code>${r.model}</code>
-            <div class="small muted">${r.note}</div>
-            <div class="small"><a href="${r.console}" rel="noreferrer">Provider's own numbers</a> · resets ${r.resets}</div></td>
-          <td class="small hide-sm">${r.routes.join(", ")}</td>
-          <td class="num">${used(r.today.requests, r.rpd)}${r.requestsLeft !== null ? html`<br><span class="small muted">${formatNumber(r.requestsLeft)} left</span>` : ""}</td>
-          <td class="num">${used(r.today.tokens, r.tpd)}${r.tokensLeft !== null ? html`<br><span class="small muted">${formatNumber(r.tokensLeft)} left</span>` : ""}</td>
-          <td class="num">${used(r.lastMinute.requests, r.rpm)}<br><span class="small muted">calls</span></td>
-          <td style="min-width:110px">${meter(r.usedShare)}${r.today.errors ? html`<div class="small" style="color:var(--bad)">${r.today.errors} errors</div>` : ""}</td>
-        </tr>`,
-      )}</tbody>
-    </table></div>
-    <p class="small muted">Counts are calls through the hub's gateways since 00:00 UTC (5:30 AM IST), from Cloudflare's analytics, which samples, so
-    small differences are normal. Calls made with the same provider keys outside the gateways aren't counted, and Gemini's day starts at
-    midnight Pacific time. "?" means the provider doesn't publish that limit${user.role === "admin" ? html`: copy it from the provider's own numbers onto the <a href="/limits">Limits</a> page` : ""}.</p>`,
+    <div class="grid">
+      <a class="card link-card" href="/playground"><span class="icotile">${icon("playground")}</span><span><b>Try a model</b><span>Ask any of your ${opts.models.length} models from the browser.</span></span></a>
+      <a class="card link-card" href="/apps"><span class="icotile">${icon("apps")}</span><span><b>${opts.apps ? `Your apps (${opts.apps})` : "Register an app"}</b><span>Each app gets its own keys and daily limit.</span></span></a>
+      <a class="card link-card" href="/connect"><span class="icotile">${icon("connect")}</span><span><b>Connect code</b><span>Base URL and ready snippets for Python, Node and curl.</span></span></a>
+    </div>
+    <section>
+      <h2>Free limits left</h2>
+      <div class="card flush scroll"><table>
+        <thead><tr><th>Provider and model</th><th class="hide-sm">Used by</th><th class="r">Calls today</th><th class="r">Tokens today</th><th class="r">Last minute</th><th>Used</th></tr></thead>
+        <tbody>${rows.map(
+          (r) => html`<tr>
+            <td><b>${r.provider}</b> ${r.edited ? html`<span class="badge" title="edited by ${r.edited.by}">${r.added ? "added" : "edited"}</span>` : ""}<br><code>${r.model}</code>
+              <div class="small muted">${r.note}</div>
+              ${r.console ? html`<div class="small"><a href="${r.console}" rel="noreferrer">Provider's own numbers</a> · resets ${r.resets}</div>` : ""}</td>
+            <td class="small hide-sm">${r.routes.join(", ")}</td>
+            <td class="r">${used(r.today.requests, r.rpd)}${r.requestsLeft !== null ? html`<br><span class="small muted">${n(r.requestsLeft)} left</span>` : ""}</td>
+            <td class="r">${used(r.today.tokens, r.tpd)}${r.tokensLeft !== null ? html`<br><span class="small muted">${n(r.tokensLeft)} left</span>` : ""}</td>
+            <td class="r">${used(r.lastMinute.requests, r.rpm)}<br><span class="small muted">calls</span></td>
+            <td style="min-width:110px">${meter(r.usedShare)}${r.today.errors ? html`<div class="small" style="color:var(--danger)">${r.today.errors} errors</div>` : ""}</td>
+          </tr>`,
+        )}</tbody>
+      </table></div>
+      <p class="small muted">Counts are calls through the hub's gateways since 00:00 UTC (5:30 AM IST), from Cloudflare's analytics, which samples, so small
+      differences are normal. Calls made with the same provider keys outside the gateways aren't counted, and Gemini's day starts at midnight Pacific time.
+      "?" means the provider doesn't publish that limit${user.role === "admin" ? html`: copy it from the provider's own numbers on <a href="/limits">Platforms</a>` : ""}.</p>
+    </section>`,
   );
+}
+
+// ---------------------------------------------------------------- keys
+
+function newKeyBox(key: string): Safe {
+  return html`<div class="card stack" style="border-color:var(--primary)">
+    <b>Your new key. Copy it now: it won't be shown again.</b>
+    <div class="secret" id="newkey">${key}</div>
+    <div><button class="copy" data-copy="newkey">Copy key</button></div>
+  </div>`;
+}
+
+function keyTable(keys: ApiKey[], revokeAction: string, empty: string): Safe {
+  return html`<div class="card flush scroll"><table>
+    <thead><tr><th>Name</th><th>Starts with</th><th class="hide-sm">Made</th><th>Last used</th><th></th></tr></thead>
+    <tbody>${
+      keys.length
+        ? keys.map(
+            (k) => html`<tr><td>${k.name}</td><td><code>${k.prefix}…</code></td><td class="small hide-sm nowrap">${k.created_at.slice(0, 10)}</td>
+              <td class="small nowrap">${when(k.last_used_at)}</td>
+              <td class="r"><form class="inline" method="post" action="${revokeAction}" data-confirm="Revoke this key? Anything using it stops working at once."><input type="hidden" name="id" value="${k.id}"><button class="danger sm">Revoke</button></form></td></tr>`,
+          )
+        : html`<tr><td colspan="5" class="muted">${empty}</td></tr>`
+    }</tbody>
+  </table></div>`;
 }
 
 export function keysPage(user: User, keys: ApiKey[], origin: string, newKey?: string, message?: Flash): string {
@@ -211,53 +416,298 @@ export function keysPage(user: User, keys: ApiKey[], origin: string, newKey?: st
     "My keys",
     user,
     "keys",
-    html`<h1>My keys</h1>
-    <p class="lead">A key lets your scripts and apps call the hub. Calls count against your ${formatNumber(user.daily_requests)} a day.</p>
-    ${newKey
-      ? html`<div class="card stack" style="border-color:var(--accent)">
-          <b>Your new key. Copy it now: it won't be shown again.</b>
-          <div class="secret" id="newkey">${newKey}</div>
-          <div><button class="copy" data-copy="newkey">Copy key</button></div>
-        </div>`
-      : ""}
-    <div class="card" style="margin-top:1rem">
-      <form method="post" action="/keys" class="row">
-        <label class="f" style="flex:1;min-width:12rem">Name it after where you'll use it<input name="name" required maxlength="40" placeholder="laptop script"></label>
-        <button>Make a key</button>
-      </form>
-    </div>
-    <h2>Your keys</h2>
-    <div class="card scroll" style="padding:.3rem .4rem"><table>
-      <thead><tr><th>Name</th><th>Starts with</th><th class="hide-sm">Made</th><th>Last used</th><th></th></tr></thead>
-      <tbody>${live.length
-        ? live.map(
-            (k) => html`<tr><td>${k.name}</td><td><code>${k.prefix}…</code></td><td class="small hide-sm nowrap">${k.created_at.slice(0, 10)}</td>
-              <td class="small nowrap">${k.last_used_at ? `${k.last_used_at.slice(0, 16).replace("T", " ")} UTC` : "never"}</td>
-              <td class="num"><form class="inline" method="post" action="/keys/revoke" data-confirm="Revoke this key? Apps using it stop working at once."><input type="hidden" name="id" value="${k.id}"><button class="danger small">Revoke</button></form></td></tr>`,
-          )
-        : html`<tr><td colspan="5" class="muted">No keys yet.</td></tr>`}</tbody>
-    </table></div>
-    <h2>Calling the hub</h2>
-    <div class="card stack">
-      <span class="small muted">curl</span>
-      <div class="codebox"><pre id="curl">curl ${origin}/v1/chat/completions \\
-  -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \\
-  -d '{"model":"hub-fast","messages":[{"role":"user","content":"Say hello"}]}'</pre><button class="copy ghost small" data-copy="curl">Copy</button></div>
-      <span class="small muted">Python (openai package)</span>
-      <div class="codebox"><pre id="py">import os
-from openai import OpenAI
-client = OpenAI(base_url="${origin}/v1", api_key=os.environ["HUB_KEY"])
-reply = client.chat.completions.create(model="hub-fast", messages=[{"role": "user", "content": "Say hello"}])
-print(reply.choices[0].message.content)</pre><button class="copy ghost small" data-copy="py">Copy</button></div>
-      <p class="small muted" style="margin:0">Models: ${Object.keys(ROUTES).join(", ")}. hub-private only if an admin opened it for you.</p>
-    </div>`,
-    message,
+    html`${head("My keys", html`Personal keys for your own scripts. Calls count against your ${n(user.daily_requests)} a day. For a service or a prototype, <a href="/apps">register an app</a> instead.`)}
+    ${flashBox(message)}
+    ${newKey ? newKeyBox(newKey) : ""}
+    <div class="card"><form method="post" action="/keys" class="row">
+      <label class="f" style="flex:1;min-width:12rem">Name it after where you'll use it<input name="name" required maxlength="40" placeholder="laptop script"></label>
+      <button>Make a key</button>
+    </form></div>
+    <section><h2>Your keys</h2>${keyTable(live, "/keys/revoke", "No keys yet.")}</section>
+    <section><h2>Calling the hub</h2><div class="stack">
+      ${codebox("curl", `curl ${origin}/v1/chat/completions \\\n  -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \\\n  -d '{"model":"hub-fast","messages":[{"role":"user","content":"Say hello"}]}'`)}
+      <p class="small muted" style="margin:0">Python, Node, LangChain and every endpoint are on <a href="/connect">Connect</a>.</p>
+    </div></section>`,
   );
 }
+
+// ---------------------------------------------------------------- apps
+
+export function appsPage(opts: {
+  user: User;
+  apps: AppRow[];
+  keys: ApiKey[];
+  models: string[];
+  everyone: boolean;
+  newKey?: string;
+  message?: Flash;
+}): string {
+  const { user, apps } = opts;
+  const modelBoxes = (selected: string[]) =>
+    html`<div>${opts.models.map((m) => html`<label class="c"><input type="checkbox" name="models" value="${m}" ${selected.includes(m) ? html`checked` : ""}> <code>${m}</code></label>`)}</div>`;
+  return page(
+    "Apps",
+    user,
+    "apps",
+    html`${head(
+      "Apps",
+      "Register each thing that calls the hub, like AI Academy or a prototype. Every app gets its own keys, a daily limit and its own line on Activity.",
+      user.role === "admin" ? html`<div class="tabs"><a href="/apps" class="${opts.everyone ? "" : "on"}">Mine</a><a href="/apps?all=1" class="${opts.everyone ? "on" : ""}">Everyone's</a></div>` : "",
+    )}
+    ${flashBox(opts.message)}
+    ${opts.newKey ? newKeyBox(opts.newKey) : ""}
+    <div class="card stack">
+      <b>Register an app</b>
+      <form method="post" action="/apps" class="stack">
+        <div class="row">
+          <label class="f" style="flex:1;min-width:12rem">Name<input name="name" required maxlength="60" placeholder="AI Academy tutor"></label>
+          <label class="f" style="flex:2;min-width:14rem">What it does (optional)<input name="description" maxlength="200" placeholder="Course assistant on the production site"></label>
+          <label class="f">Calls a day<input type="number" name="daily_requests" min="1" max="100000" value="500" style="width:7rem"></label>
+        </div>
+        <div><span class="small muted">Models it may use (none ticked means all of yours)</span>${modelBoxes([])}</div>
+        <div><button>Register app</button></div>
+      </form>
+      <p class="small muted" style="margin:0">Your own ${n(user.daily_requests)} calls a day still caps all your apps together.</p>
+    </div>
+    <section><h2>${apps.length} ${apps.length === 1 ? "app" : "apps"}</h2>
+    <div class="stack">${
+      apps.length
+        ? apps.map((a) => {
+            const keys = opts.keys.filter((k) => k.app_id === a.id);
+            const share = a.daily_requests ? Math.min(1, a.requests / a.daily_requests) : 1;
+            const chosen = a.models ? a.models.split(",").filter(Boolean) : [];
+            return html`<div class="card" id="${a.id}">
+              <div class="split">
+                <div><b style="font-size:15px">${a.name}</b> ${a.disabled ? html`<span class="badge bad">off</span>` : html`<span class="badge ok">on</span>`}
+                  ${a.description ? html`<div class="small muted">${a.description}</div>` : ""}
+                  <div class="small muted"><code>${a.id}</code> · ${opts.everyone ? html`${a.owner} · ` : ""}since ${a.created_at.slice(0, 10)} · models: ${chosen.length ? chosen.join(", ") : "all of the owner's"}</div></div>
+                <div class="small" style="min-width:200px">${n(a.requests)} of ${n(a.daily_requests)} calls today ${meter(share)}<span class="muted">${n(a.tokens_in + a.tokens_out)} tokens · ${n(a.errors)} failed · <a href="/activity?app=${a.id}${opts.everyone ? "&all=1" : ""}">activity</a></span></div>
+              </div>
+              <div style="margin-top:.9rem">${keyTable(keys, "/apps/revoke-key", "No keys yet: make one below.")}</div>
+              <form method="post" action="/apps/key" class="row" style="margin-top:.75rem">
+                <input type="hidden" name="app" value="${a.id}">
+                <label class="f" style="flex:1;min-width:12rem">New key for<input name="name" required maxlength="40" placeholder="production server"></label>
+                <button class="outline">Make a key</button>
+              </form>
+              <details><summary>Change or remove</summary>
+                <form method="post" action="/apps/update" class="stack" style="margin-top:.75rem">
+                  <input type="hidden" name="app" value="${a.id}">
+                  <div class="row">
+                    <label class="f" style="flex:1;min-width:12rem">Name<input name="name" required maxlength="60" value="${a.name}"></label>
+                    <label class="f" style="flex:2;min-width:14rem">What it does<input name="description" maxlength="200" value="${a.description ?? ""}"></label>
+                    <label class="f">Calls a day<input type="number" name="daily_requests" min="1" max="100000" value="${a.daily_requests}" style="width:7rem"></label>
+                    <label class="f">State<select name="disabled"><option value="0" ${a.disabled ? "" : html`selected`}>on</option><option value="1" ${a.disabled ? html`selected` : ""}>off</option></select></label>
+                  </div>
+                  ${modelBoxes(chosen)}
+                  <div><button class="outline">Save</button></div>
+                </form>
+                <form method="post" action="/apps/remove" data-confirm="Remove ${a.name}? Its keys stop working at once." style="margin-top:.75rem">
+                  <input type="hidden" name="app" value="${a.id}"><button class="danger sm">Remove app</button></form>
+              </details>
+            </div>`;
+          })
+        : html`<div class="card muted">No apps yet.</div>`
+    }</div></section>`,
+  );
+}
+
+// ---------------------------------------------------------------- connect
+
+export function connectPage(user: User, origin: string, routes: Route[], models: string[]): string {
+  const py = `# pip install openai
+import os
+from openai import OpenAI
+
+hub = OpenAI(base_url=os.environ["HUB_BASE_URL"], api_key=os.environ["HUB_KEY"])
+reply = hub.chat.completions.create(
+    model="hub-fast",
+    messages=[{"role": "user", "content": "Say hello"}],
+)
+print(reply.choices[0].message.content)`;
+  const node = `// npm install openai
+import OpenAI from "openai";
+
+const hub = new OpenAI({ baseURL: process.env.HUB_BASE_URL, apiKey: process.env.HUB_KEY });
+const reply = await hub.chat.completions.create({
+  model: "hub-fast",
+  messages: [{ role: "user", content: "Say hello" }],
+});
+console.log(reply.choices[0].message.content);`;
+  const jsonMode = `reply = hub.chat.completions.create(
+    model="hub-json",
+    response_format={"type": "json_object"},
+    messages=[{"role": "user", "content": "List three RAG pitfalls as JSON"}],
+)`;
+  const lc = `# pip install langchain-openai
+import os
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(base_url=os.environ["HUB_BASE_URL"], api_key=os.environ["HUB_KEY"], model="hub-long")
+print(llm.invoke("Explain RAG in two lines").content)`;
+  const usage = `curl ${origin}/v1/usage -H "Authorization: Bearer $HUB_KEY"
+# {"person": {"used": 12, "limit": 200, "left": 188},
+#  "app": {"id": "app_...", "used": 9, "limit": 500, "left": 491}, ...}`;
+  const env = `HUB_BASE_URL=${origin}/v1
+HUB_KEY=hubk_...   # from Apps or My keys; keep it on the server`;
+  return page(
+    "Connect",
+    user,
+    "connect",
+    html`${head("Connect an app", "The hub speaks the OpenAI chat API, so most libraries work by changing two settings: the base URL and the key.")}
+    <div class="grid2">
+      <div class="card stack"><div class="stat"><span class="icotile">${icon("apps")}</span><div><b style="font-size:16px">1. Get a key</b></div></div>
+        <p class="muted" style="margin:0">For a service, <a href="/apps">register an app</a> and make a key there. For your own scripts, use <a href="/keys">My keys</a>.</p></div>
+      <div class="card stack"><div class="stat"><span class="icotile">${icon("connect")}</span><div><b style="font-size:16px">2. Set two settings</b></div></div>${codebox("env", env)}</div>
+    </div>
+    <section><h2>Endpoints</h2><div class="card flush scroll"><table>
+      <thead><tr><th>Call</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap"><code>POST /v1/chat/completions</code></td><td>OpenAI-style chat. <code>model</code> is one of the hub models below; <code>stream: true</code> works.</td></tr>
+        <tr><td class="nowrap"><code>GET /v1/models</code></td><td>The models this key may use.</td></tr>
+        <tr><td class="nowrap"><code>GET /v1/usage</code></td><td>Calls used and left today, for the person and, with an app key, the app.</td></tr>
+        <tr><td class="nowrap"><code>GET /v1/health</code></td><td>Is the hub up. No key needed.</td></tr>
+      </tbody></table></div></section>
+    <section><h2>Models</h2><div class="card flush scroll"><table>
+      <thead><tr><th>Model</th><th>Use it for</th><th>Open to you</th></tr></thead>
+      <tbody>${routes
+        .filter((r) => r.enabled)
+        .map(
+          (r) =>
+            html`<tr><td><code>${r.name}</code>${r.private ? html` <span class="badge warn">private</span>` : ""}</td><td>${r.label}</td><td>${models.includes(r.name) ? html`<span class="badge ok">yes</span>` : html`<span class="badge">no</span>`}</td></tr>`,
+        )}</tbody>
+    </table></div></section>
+    <section><h2>Code</h2><div class="grid2">
+      <div class="stack"><span class="small muted">Python</span>${codebox("py", py)}</div>
+      <div class="stack"><span class="small muted">Node.js</span>${codebox("node", node)}</div>
+      <div class="stack"><span class="small muted">One JSON object back</span>${codebox("json", jsonMode)}</div>
+      <div class="stack"><span class="small muted">LangChain</span>${codebox("lc", lc)}</div>
+      <div class="stack"><span class="small muted">How much is left today</span>${codebox("usage", usage)}</div>
+    </div></section>
+    <section><h2>When a call fails</h2><div class="card flush scroll"><table>
+      <thead><tr><th>Status</th><th>Means</th><th>What to do</th></tr></thead>
+      <tbody>
+        <tr><td>401</td><td>Key missing or revoked, or its app is off</td><td>Make a new key</td></tr>
+        <tr><td>403</td><td>Model not open to this key or app</td><td>Pick one from <code>/v1/models</code></td></tr>
+        <tr><td>429</td><td>A daily limit is used up (<code>daily_limit</code> or <code>app_daily_limit</code>), or a provider's own limit</td><td>Wait for 00:00 UTC, or ask an admin for more</td></tr>
+        <tr><td>502, 503</td><td>The gateway didn't answer, or isn't set up</td><td>Retry after a pause; tell an admin if it lasts</td></tr>
+      </tbody></table></div>
+      <p class="small muted">Keep keys on servers, never in web pages: the hub sends no CORS headers, so pages on other sites can't call it. Every call shows up on
+      <a href="/activity">Activity</a>, without the prompt or the answer.</p>
+    </section>`,
+  );
+}
+
+// ---------------------------------------------------------------- activity
+
+export type ActivityView = {
+  range: "1d" | "7d" | "30d";
+  scope: { everyone: boolean; app: string | null; model: string | null; errors: boolean; email: string | null };
+  apps: { id: string; name: string }[];
+  models: string[];
+};
+
+function groupTable(title: string, rows: Group[], label: (k: string | null) => Safe | string, total: number): Safe {
+  return html`<div class="card flush"><div style="padding:1rem 1rem .5rem"><b>${title}</b></div><div class="scroll"><table>
+    <thead><tr><th></th><th class="r">Calls</th><th class="r">Failed</th><th class="r hide-sm">Tokens</th><th class="r">Avg time</th></tr></thead>
+    <tbody>${
+      rows.length
+        ? rows.map(
+            (g) => html`<tr><td>${label(g.key)}<div class="meter" style="max-width:160px"><i style="width:${Math.max(2, Math.round((g.calls / Math.max(1, total)) * 100))}%"></i></div></td>
+              <td class="r">${n(g.calls)}</td><td class="r">${g.errors ? html`<span style="color:var(--danger)">${n(g.errors)}</span>` : "0"}</td>
+              <td class="r hide-sm">${n(g.tokens)}</td><td class="r">${ms(g.avg_ms)}</td></tr>`,
+          )
+        : html`<tr><td colspan="5" class="muted">Nothing yet.</td></tr>`
+    }</tbody></table></div></div>`;
+}
+
+export function activityPage(user: User, act: Activity, view: ActivityView): string {
+  const { totals } = act;
+  const appName = (id: string | null) => (id ? view.apps.find((a) => a.id === id)?.name ?? id : "No app (personal key, playground)");
+  const q = (over: Record<string, string | null>) => {
+    const base: Record<string, string | null> = {
+      range: view.range,
+      all: view.scope.everyone ? "1" : null,
+      app: view.scope.app,
+      model: view.scope.model,
+      errors: view.scope.errors ? "1" : null,
+      user: view.scope.email,
+      ...over,
+    };
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(base)) if (v) p.set(k, v);
+    const s = p.toString();
+    return s ? `/activity?${s}` : "/activity";
+  };
+  const errRate = totals.calls ? Math.round((totals.errors / totals.calls) * 100) : 0;
+  const filtered = view.scope.app || view.scope.model || view.scope.errors || view.scope.email;
+  return page(
+    "Activity",
+    user,
+    "activity",
+    html`${head(
+      "Activity",
+      view.scope.everyone ? "Every call through the dashboard: people, apps, models, failures and speed." : "Your calls and your apps' calls: models, failures and speed.",
+      html`<div class="tabs">${(["1d", "7d", "30d"] as const).map(
+        (r) => html`<a href="${q({ range: r })}" class="${view.range === r ? "on" : ""}">${r === "1d" ? "24 hours" : r === "7d" ? "7 days" : "30 days"}</a>`,
+      )}</div>`,
+    )}
+    <form method="get" action="/activity" class="card row">
+      <input type="hidden" name="range" value="${view.range}">
+      ${user.role === "admin" ? html`<label class="f">Whose<select name="all"><option value="">Mine</option><option value="1" ${view.scope.everyone ? html`selected` : ""}>Everyone</option></select></label>` : ""}
+      <label class="f">App<select name="app"><option value="">All</option><option value="none" ${view.scope.app === "none" ? html`selected` : ""}>No app</option>${view.apps.map(
+        (a) => html`<option value="${a.id}" ${view.scope.app === a.id ? html`selected` : ""}>${a.name}</option>`,
+      )}</select></label>
+      <label class="f">Model<select name="model"><option value="">All</option>${view.models.map((m) => html`<option ${view.scope.model === m ? html`selected` : ""}>${m}</option>`)}</select></label>
+      <label class="c" style="height:36px"><input type="checkbox" name="errors" value="1" ${view.scope.errors ? html`checked` : ""}> Failed only</label>
+      ${view.scope.email ? html`<input type="hidden" name="user" value="${view.scope.email}"><span class="badge p" style="height:36px">${view.scope.email}</span>` : ""}
+      <button class="outline">Show</button>
+      ${filtered ? html`<a class="small" href="${q({ app: null, model: null, errors: null, user: null })}" style="align-self:center">Clear filters</a>` : ""}
+    </form>
+    <div class="grid">
+      ${stat("zap", n(totals.calls), `calls · ${n(totals.tokens_in + totals.tokens_out)} tokens`)}
+      ${stat("alert", `${errRate}%`, `failed · ${n(totals.errors)} calls, ${n(totals.refused)} of them stopped by a limit or a model rule`)}
+      ${stat("activity", ms(act.p50), `typical time · the slowest 5% took ${ms(act.p95)} or more`)}
+      ${stat("coins", "$0", "cost: every provider behind the hub is on its free plan")}
+    </div>
+    <div class="card"><b>Calls a day</b>
+      ${act.daily.length ? html`${bars(act.daily, (d) => d.slice(5))}<p class="small muted" style="margin:.5rem 0 0">Red is failed calls. Days are UTC.</p>` : html`<p class="muted">No calls in this range yet.</p>`}
+    </div>
+    <div class="grid2">
+      ${groupTable("By model asked for", act.byModel, (k) => html`<a href="${q({ model: k })}"><code>${k ?? "?"}</code></a>`, totals.calls)}
+      ${groupTable("By model that answered", act.byServed, (k) => html`<code>${k ?? "none (failed or streamed)"}</code>`, totals.calls)}
+      ${groupTable("By app", act.byApp, (k) => html`<a href="${q({ app: k ?? "none" })}">${appName(k)}</a>`, totals.calls)}
+      ${groupTable("Why calls failed", act.byError, (k) => html`<code>${k ?? ""}</code>`, totals.errors)}
+      ${view.scope.everyone ? groupTable("By person", act.byUser, (k) => html`<a href="${q({ user: k })}">${k ?? "?"}</a>`, totals.calls) : ""}
+    </div>
+    <section><h2>Latest calls</h2><div class="card flush scroll"><table>
+      <thead><tr><th>When (UTC)</th>${view.scope.everyone ? html`<th>Person</th>` : ""}<th>App</th><th>Model</th><th>Result</th><th class="r">Time</th><th class="r hide-sm">Tokens in / out</th></tr></thead>
+      <tbody>${
+        act.recent.length
+          ? act.recent.map(
+              (r) => html`<tr>
+                <td class="small nowrap">${r.at.slice(5, 19).replace("T", " ")}</td>
+                ${view.scope.everyone ? html`<td class="small">${r.email}</td>` : ""}
+                <td class="small">${r.app_id ? appName(r.app_id) : html`<span class="muted">${r.source === "api" ? "personal key" : r.source}</span>`}</td>
+                <td class="small"><code>${r.model}</code>${r.served_by ? html`<div class="muted">${r.served_by}</div>` : ""}</td>
+                <td>${r.status < 400 ? html`<span class="badge ok">${r.status}</span>` : html`<span class="badge bad">${r.status}</span> <span class="small muted">${r.error ?? ""}</span>`}</td>
+                <td class="r small">${r.ms ? ms(r.ms) : "–"}</td>
+                <td class="r small hide-sm">${n(r.tokens_in)} / ${n(r.tokens_out)}</td>
+              </tr>`,
+            )
+          : html`<tr><td colspan="7" class="muted">No calls yet.</td></tr>`
+      }</tbody></table></div>
+      <p class="small muted">The call log keeps 30 days and never stores prompts or answers. Calls that apps make straight to the gateways, not through this
+      dashboard, show only in the totals on the Overview and in Cloudflare's AI Gateway logs.</p>
+    </section>`,
+  );
+}
+
+// ---------------------------------------------------------------- playground
 
 export function playgroundPage(
   user: User,
   models: string[],
+  routes: Route[],
   form: { model: string; system: string; prompt: string },
   result?: { ok: boolean; text: string; meta: string },
 ): string {
@@ -265,23 +715,26 @@ export function playgroundPage(
     "Playground",
     user,
     "playground",
-    html`<h1>Playground</h1>
-    <p class="lead">Try a model name. Each try counts as one of your calls for today.</p>
+    html`${head("Playground", "Try a model. Each try counts as one of your calls for today.")}
     <form method="post" action="/playground" class="card stack">
       <label class="f">Model<select name="model">${models.map(
-        (m) => html`<option value="${m}" ${m === form.model ? html`selected` : ""}>${m}: ${ROUTES[m]?.label ?? ""}</option>`,
+        (m) => html`<option value="${m}" ${m === form.model ? html`selected` : ""}>${m}: ${routes.find((r) => r.name === m)?.label ?? ""}</option>`,
       )}</select></label>
       <label class="f">Instructions (optional)<input name="system" maxlength="2000" value="${form.system}" placeholder="You are a helpful assistant."></label>
       <label class="f">Message<textarea name="prompt" required maxlength="8000" placeholder="Ask something">${form.prompt}</textarea></label>
       <div><button>Send</button></div>
     </form>
-    ${result
-      ? html`<h2>${result.ok ? "Answer" : "It didn't work"}</h2>
-        <div class="card"><div class="codebox"><pre id="answer">${result.text}</pre>${result.ok ? html`<button class="copy ghost small" data-copy="answer">Copy</button>` : ""}</div>
-        <p class="small muted" style="margin:.4rem 0 0">${result.meta}</p></div>`
-      : ""}`,
+    ${
+      result
+        ? html`<section><h2>${result.ok ? "Answer" : "It didn't work"}</h2><div class="card stack">
+            <div class="codebox"><p class="answer" id="answer">${result.text}</p>${result.ok ? html`<button class="copy outline sm" data-copy="answer">Copy</button>` : ""}</div>
+            <p class="small muted" style="margin:0">${result.meta}</p></div></section>`
+        : ""
+    }`,
   );
 }
+
+// ---------------------------------------------------------------- users
 
 export type UserRow = User & Usage & { keys: number };
 
@@ -290,8 +743,8 @@ export function usersPage(admin: User, users: UserRow[], log: { at: string; acto
     "Users",
     admin,
     "users",
-    html`<h1>Users</h1>
-    <p class="lead">People on this list sign in with their own Google account and get their own keys and daily allowance. All calls run on your provider accounts.</p>
+    html`${head("Users", "People on this list sign in with their own Google account and get their own apps, keys and daily limit. All calls run on your provider accounts.")}
+    ${flashBox(message)}
     <div class="card stack">
       <b>Add someone</b>
       <form method="post" action="/users/add" class="row">
@@ -301,71 +754,114 @@ export function usersPage(admin: User, users: UserRow[], log: { at: string; acto
         <label class="f">Private model<select name="private_access"><option value="0">no</option><option value="1">yes</option></select></label>
         <button>Add</button>
       </form>
-      <p class="small muted" style="margin:0">Nothing is sent to them: tell them the dashboard's address yourself. Admins can also add people and change limits.</p>
+      <p class="small muted" style="margin:0">Nothing is sent to them: tell them the dashboard's address yourself. Admins can also add people, see everyone's activity and change platforms.</p>
     </div>
-    <h2>${users.length} ${users.length === 1 ? "person" : "people"}</h2>
-    <div class="users">${users.map((u) => {
+    <section><h2>${users.length} ${users.length === 1 ? "person" : "people"}</h2>
+    <div class="stack">${users.map((u) => {
       const share = u.daily_requests ? Math.min(1, u.requests / u.daily_requests) : 1;
-      const isMe = u.email === admin.email;
+      const self = u.email === admin.email;
       return html`<div class="card">
-        <div class="user-head">
-          <div><b>${u.email}</b> <span class="badge ${u.role === "admin" ? "admin" : ""}">${u.role}</span>${u.disabled ? html` <span class="badge off">off</span>` : ""}${u.private_access ? html` <span class="badge">private model</span>` : ""}${isMe ? html` <span class="badge ok">you</span>` : ""}
-            <div class="small muted">Added ${u.added_at.slice(0, 10)} by ${u.added_by ?? "?"} · ${u.last_seen_at ? `last signed in ${u.last_seen_at.slice(0, 16).replace("T", " ")} UTC` : "hasn't signed in yet"}</div></div>
-          <div class="small" style="min-width:160px">${formatNumber(u.requests)} of ${formatNumber(u.daily_requests)} calls today${meter(share)}<span class="muted">${u.keys} ${u.keys === 1 ? "key" : "keys"}</span></div>
+        <div class="split">
+          <div class="row" style="align-items:center;gap:.75rem;flex-wrap:nowrap;min-width:0"><span class="avatar">${initials(u.email)}</span><div style="min-width:0">
+            <b style="word-break:break-all">${u.email}</b> <span class="badge ${u.role === "admin" ? "p" : ""}">${u.role}</span>${u.disabled ? html` <span class="badge bad">off</span>` : ""}${u.private_access ? html` <span class="badge warn">private model</span>` : ""}${self ? html` <span class="badge ok">you</span>` : ""}
+            <div class="small muted">Added ${u.added_at.slice(0, 10)} by ${u.added_by ?? "?"} · ${u.last_seen_at ? `last signed in ${when(u.last_seen_at)}` : "hasn't signed in yet"}</div></div></div>
+          <div class="small" style="min-width:200px">${n(u.requests)} of ${n(u.daily_requests)} calls today${meter(share)}<span class="muted">${u.keys} ${u.keys === 1 ? "key" : "keys"} · <a href="/activity?all=1&user=${encodeURIComponent(u.email)}">activity</a></span></div>
         </div>
         <details><summary>Change</summary>
-          <form method="post" action="/users/update" class="row" style="margin-top:.6rem">
+          <form method="post" action="/users/update" class="row" style="margin-top:.75rem">
             <input type="hidden" name="email" value="${u.email}">
             <label class="f">Role<select name="role"><option value="member" ${u.role === "member" ? html`selected` : ""}>member</option><option value="admin" ${u.role === "admin" ? html`selected` : ""}>admin</option></select></label>
             <label class="f">Calls a day<input type="number" name="daily_requests" min="0" max="100000" value="${u.daily_requests}" style="width:7rem"></label>
             <label class="f">Private model<select name="private_access"><option value="0" ${u.private_access ? "" : html`selected`}>no</option><option value="1" ${u.private_access ? html`selected` : ""}>yes</option></select></label>
             <label class="f">Access<select name="disabled"><option value="0" ${u.disabled ? "" : html`selected`}>on</option><option value="1" ${u.disabled ? html`selected` : ""}>off</option></select></label>
-            <button class="ghost">Save</button>
+            <button class="outline">Save</button>
           </form>
-          ${isMe
-            ? ""
-            : html`<div class="row" style="margin-top:.6rem">
-              ${u.keys ? html`<form method="post" action="/users/revoke-keys" data-confirm="Revoke all of ${u.email}'s keys?"><input type="hidden" name="email" value="${u.email}"><button class="danger small">Revoke their keys</button></form>` : ""}
-              <form method="post" action="/users/remove" data-confirm="Remove ${u.email}? Their keys stop working at once."><input type="hidden" name="email" value="${u.email}"><button class="danger small">Remove</button></form>
-            </div>`}
+          ${
+            self
+              ? ""
+              : html`<div class="row" style="margin-top:.75rem">
+              ${u.keys ? html`<form method="post" action="/users/revoke-keys" data-confirm="Revoke all of ${u.email}'s keys, their apps' keys included?"><input type="hidden" name="email" value="${u.email}"><button class="danger sm">Revoke their keys</button></form>` : ""}
+              <form method="post" action="/users/remove" data-confirm="Remove ${u.email}? Their apps and keys stop working at once."><input type="hidden" name="email" value="${u.email}"><button class="danger sm">Remove</button></form>
+            </div>`
+          }
         </details>
       </div>`;
-    })}</div>
-    <h2>Recent changes</h2>
-    <div class="card scroll" style="padding:.3rem .4rem"><table><tbody>${log.length
-      ? log.map(
-          (a) => html`<tr><td class="small nowrap">${a.at.slice(0, 16).replace("T", " ")} UTC</td><td class="small">${a.actor}</td><td class="small"><code>${a.action}</code> ${a.detail}</td></tr>`,
-        )
-      : html`<tr><td class="muted">Nothing yet.</td></tr>`}</tbody></table></div>`,
-    message,
+    })}</div></section>
+    <section><h2>Recent changes</h2><div class="card flush scroll"><table><tbody>${
+      log.length
+        ? log.map((l) => html`<tr><td class="small nowrap">${when(l.at)}</td><td class="small">${l.actor}</td><td class="small"><code>${l.action}</code> ${l.detail}</td></tr>`)
+        : html`<tr><td class="muted">Nothing yet.</td></tr>`
+    }</tbody></table></div></section>`,
   );
 }
 
-export function limitsPage(admin: User, rows: LimitRow[], message?: Flash): string {
+// ---------------------------------------------------------------- platforms (hub models + provider limits)
+
+export function limitsPage(admin: User, routes: Route[], rows: LimitRow[], message?: Flash): string {
   return page(
-    "Limits",
+    "Platforms",
     admin,
-    "limits",
-    html`<h1>Provider limits</h1>
-    <p class="lead">Free limits change often. When a provider's own page shows other numbers, put them here. Blank means unknown; you can write <code>14.4k</code> or <code>1m</code>.</p>
+    "platforms",
+    html`${head("Platforms", "The models the hub offers, and the providers behind them with their free limits.")}
+    ${flashBox(message)}
+    <section><h2>Hub models</h2>
+      <div class="card flush scroll"><table>
+        <thead><tr><th>Name</th><th>Use it for</th><th>Gateway</th><th>State</th><th></th></tr></thead>
+        <tbody>${routes.map(
+          (r) => html`<tr><td><code>${r.name}</code></td><td>${r.label}</td><td class="small">${r.private ? "llm-hub-private" : "llm-hub"}</td>
+            <td>${r.enabled ? html`<span class="badge ok">on</span>` : html`<span class="badge">off</span>`}</td>
+            <td class="r"><form class="inline" method="post" action="/limits/route"><input type="hidden" name="name" value="${r.name}"><input type="hidden" name="enabled" value="${r.enabled ? "0" : "1"}"><button class="outline sm">${r.enabled ? "Turn off" : "Turn on"}</button></form></td></tr>`,
+        )}</tbody>
+      </table></div>
+      <div class="card stack" style="margin-top:1rem">
+        <b>Add a model</b>
+        <p class="small muted" style="margin:0">First add a dynamic route with this name to the gateway in Cloudflare (AI > AI Gateway > the gateway > Dynamic routes), with the providers you want behind it. Then add the same name here, and apps can call it.</p>
+        <form method="post" action="/limits/route-add" class="row">
+          <label class="f">Name<input name="name" required pattern="[a-z0-9][a-z0-9\\-]{1,39}" maxlength="40" placeholder="hub-vision"></label>
+          <label class="f" style="flex:1;min-width:14rem">Use it for<input name="label" maxlength="80" placeholder="reading images"></label>
+          <label class="f">Gateway<select name="private"><option value="0">llm-hub</option><option value="1">llm-hub-private</option></select></label>
+          <button>Add model</button>
+        </form>
+      </div>
+    </section>
+    <section><h2>Providers and free limits</h2>
+    <p class="muted">Free limits change often. When a provider's own page shows other numbers, put them here. Blank means unknown; you can write <code>14.4k</code> or <code>1m</code>.</p>
     <div class="stack">${rows.map(
       (r) => html`<div class="card">
-        <b>${r.provider}</b> <code>${r.model}</code> ${r.edited ? html`<span class="small muted">edited by ${r.edited.by}, ${r.edited.at.slice(0, 10)}</span>` : html`<span class="small muted">published numbers, read 2026-12-21</span>`}
-        <div class="small"><a href="${r.source}" rel="noreferrer">Provider's limits page</a> · <a href="${r.console}" rel="noreferrer">your limits in the provider's console</a></div>
-        <form method="post" action="/limits" class="row" style="margin-top:.6rem">
+        <b>${r.provider}</b> <code>${r.model}</code> ${r.added ? html`<span class="badge p">added</span>` : ""} ${
+          r.edited ? html`<span class="small muted">edited by ${r.edited.by}, ${r.edited.at.slice(0, 10)}</span>` : html`<span class="small muted">published numbers, read 2026-12-21</span>`
+        }
+        <div class="small muted">Behind: ${r.routes.join(", ") || "no hub model yet"}</div>
+        ${r.console ? html`<div class="small">${r.source && r.source !== r.console ? html`<a href="${r.source}" rel="noreferrer">Provider's limits page</a> · ` : ""}<a href="${r.console}" rel="noreferrer">your limits in the provider's console</a></div>` : ""}
+        <form method="post" action="/limits" class="row" style="margin-top:.75rem">
           <input type="hidden" name="provider" value="${r.provider}"><input type="hidden" name="model" value="${r.model}">
           <label class="f">Calls/min<input name="rpm" value="${r.rpm ?? ""}" style="width:6rem"></label>
           <label class="f">Calls/day<input name="rpd" value="${r.rpd ?? ""}" style="width:6rem"></label>
           <label class="f">Tokens/min<input name="tpm" value="${r.tpm ?? ""}" style="width:7rem"></label>
           <label class="f">Tokens/day<input name="tpd" value="${r.tpd ?? ""}" style="width:7rem"></label>
           <label class="f" style="flex:1;min-width:14rem">Note<input name="note" maxlength="200" value="${r.note}"></label>
-          <button class="ghost">Save</button>
+          <button class="outline">Save</button>
         </form>
       </div>`,
-    )}</div>`,
-    message,
+    )}</div>
+    <div class="card stack" style="margin-top:1rem">
+      <b>Add a provider</b>
+      <p class="small muted" style="margin:0">For a new platform you've put behind a gateway route, for example Mistral or OpenRouter on a free plan. Use the provider and model names that Cloudflare's analytics shows, so the usage lines up.</p>
+      <form method="post" action="/limits/add" class="row">
+        <label class="f">Provider<input name="provider" required maxlength="40" placeholder="mistral"></label>
+        <label class="f">Model<input name="model" required maxlength="80" placeholder="mistral-small-latest"></label>
+        <label class="f">Behind hub models<input name="routes" maxlength="120" placeholder="hub-fast, hub-long"></label>
+        <label class="f">Calls/day<input name="rpd" style="width:6rem"></label>
+        <label class="f">Tokens/day<input name="tpd" style="width:7rem"></label>
+        <label class="f" style="flex:1;min-width:14rem">Console address<input name="console" type="url" maxlength="200" placeholder="https://console.mistral.ai"></label>
+        <button>Add provider</button>
+      </form>
+    </div>
+    </section>`,
   );
 }
+
+// ---------------------------------------------------------------- setup
 
 export type Check = { name: string; state: "ok" | "bad" | "warn"; detail: string };
 
@@ -374,16 +870,13 @@ export function statusPage(admin: User, checks: Check[], ranLive: boolean): stri
     "Setup",
     admin,
     "status",
-    html`<h1>Setup</h1>
-    <p class="lead">What the dashboard needs, and whether each part works. Secret values are never shown.</p>
-    <div class="card">${checks.map(
-      (c) => html`<div class="check"><span class="dot ${c.state}"></span><div><b>${c.name}</b><div class="small muted">${c.detail}</div></div></div>`,
-    )}</div>
-    <form method="post" action="/status" class="row" style="margin-top:1rem"><button>${ranLive ? "Run the live checks again" : "Run live checks"}</button>
+    html`${head("Setup", "What the dashboard needs, and whether each part works. Secret values are never shown.")}
+    <div class="card">${checks.map((c) => html`<div class="check"><span class="dot ${c.state}"></span><div><b>${c.name}</b><div class="small muted">${c.detail}</div></div></div>`)}</div>
+    <form method="post" action="/status" class="row" style="align-items:center"><button>${ranLive ? "Run the live checks again" : "Run live checks"}</button>
       <span class="small muted">Asks Cloudflare for today's usage and sends one short test call to hub-fast (one call from your allowance).</span></form>`,
   );
 }
 
 export function notFoundPage(user: User | null): string {
-  return page("Not found", user, "", html`<div class="card"><h1>Not found</h1><p><a href="/">Back to the overview</a></p></div>`);
+  return page("Not found", user, "", html`<div class="card stack"><h1 style="margin:0">Not found</h1><p style="margin:0"><a href="/">Back to the overview</a></p></div>`);
 }

@@ -25,11 +25,3 @@ export interface Env {
 }
 
 export type Fetch = typeof fetch;
-
-/** Model names the dashboard passes on, and the gateway each one lives on. */
-export const ROUTES: Record<string, { private: boolean; label: string }> = {
-  "hub-fast": { private: false, label: "short summaries, scoring" },
-  "hub-json": { private: false, label: "answers that must be one JSON object" },
-  "hub-long": { private: false, label: "long drafts, long context" },
-  "hub-private": { private: true, label: "personal data: Groq and Cerebras only, no logs" },
-};

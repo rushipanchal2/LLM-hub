@@ -3,22 +3,28 @@
 A small web app for the hub, in [`dashboard/`](../dashboard). It runs as a **Cloudflare Worker with a D1 database**
 on Cloudflare's free plan, in the same Cloudflare account as the gateways (sagebold99). No server, no card.
 
+It looks like AI Academy (same indigo palette, gradient logo, sidebar with sections, cards, light and dark themes).
+
 | Page | Who | What |
 |---|---|---|
 | Sign in | anyone | **Sign in with Google**. Only accounts on the dashboard's list (or in `ADMIN_EMAILS`) get in. |
-| Overview | everyone | Free limits left per provider and model today, calls in the last minute, your own calls left today, all hub calls today. |
-| Playground | everyone | Send a prompt to `hub-fast`, `hub-json`, `hub-long` (and `hub-private` if opened for you). |
-| My keys | everyone | Personal keys (`hubk_...`) for scripts and apps; shown once, stored only as a hash, up to 5 each. |
+| Overview | everyone | Your calls left today, calls and failures today, how slow the slowest calls were, a 7-day chart, all hub calls today, and free limits left per provider and model. |
+| Playground | everyone | Send a prompt to any hub model open to you. |
+| Apps | everyone | Register an app (AI Academy, a prototype, a service): its own keys, its own daily limit, optionally only some models, its own line on Activity. Up to 10 apps a person, 5 keys an app. Admins see everyone's. |
+| My keys | everyone | Personal keys (`hubk_...`) for your own scripts; shown once, stored only as a hash, up to 5. |
+| Connect | everyone | Base URL, endpoints, which models are open to you, and copy-ready Python, Node, LangChain and curl code. |
+| Activity | everyone | Every call through the dashboard for 24 hours, 7 or 30 days: calls, failure rate, typical and slowest times, tokens, calls a day, and splits by model asked for, model that answered, app, failure reason and (admins) person, plus the latest 50 calls. Filter by app, model or failed only. |
 | Users | admins | Add a Google account as member or admin, set calls a day, open `hub-private`, switch off, revoke their keys, remove. Shows last sign-in and today's use. Change log. |
-| Limits | admins | Correct a provider's limits when its own page shows other numbers. |
+| Platforms | admins | Hub models: add a model name that a gateway route already has, or turn one off. Providers: correct free limits, or add a row for a new provider. |
 | Setup | admins | Which secrets are set, and live checks: today's usage from Cloudflare and one test call to hub-fast. |
 
 ## How it works
 
 ```
 browser ──Google sign-in──▶ dashboard Worker ──(dashboard's gateway token)──▶ llm-hub / llm-hub-private ──▶ providers
-scripts ──hubk_ key ──────▶   (D1: users, keys,  ──(analytics token)──────────▶ Cloudflare analytics (usage numbers)
-                               usage, limits)
+apps    ──hubk_ key ──────▶   (D1: users, apps, ──(analytics token)──────────▶ Cloudflare analytics (usage numbers)
+                               keys, routes, usage,
+                               call log, limits)
 ```
 
 - **Secrets stay in the Worker.** The Google client secret, the gateway tokens and the analytics token are Worker
@@ -27,13 +33,23 @@ scripts ──hubk_ key ──────▶   (D1: users, keys,  ──(analyt
 - **Users** are rows in D1, not Cloudflare tokens: adding someone needs no Cloudflare change, and removing them signs
   them out at their next page and revokes their keys. The last admin can't be removed or demoted.
 - **Calls through the dashboard** (Playground and `hubk_` keys) go to the gateway routes with the dashboard's own
-  gateway token, tagged with the user's email (`cf-aig-metadata`), with prompt text kept out of Cloudflare's logs.
-  Each call counts against the user's daily allowance (UTC day). Apps that already have their own gateway token
+  gateway token, tagged with the user's email and app (`cf-aig-metadata`), with prompt text kept out of Cloudflare's
+  logs. Each call counts against the person's daily allowance (UTC day) and, with an app key, the app's too.
+- **Apps** belong to one person. An app key acts as that person, inside the app's own limit and model list; turning
+  the app off or removing it stops its keys at once. The `/v1` API sends no CORS headers, so keys stay on servers.
+- **Observability.** Every call writes one row to `request_log` in D1: when, who, which app and key, the model asked
+  for and the one that answered, status, milliseconds, tokens and the failure reason. No prompt or answer text. Rows
+  older than 30 days are deleted by a daily cron (03:17 UTC). Each call also writes one JSON line (`hub.call`) to the
+  Worker's logs, so Cloudflare's Workers Logs can search them too. Cost shows as $0: every provider is on its free
+  plan.
+- **Hub models are rows in D1** (`routes`), seeded with `hub-fast`, `hub-json`, `hub-long` and `hub-private`. To
+  offer a new platform: add it to a gateway's dynamic route (or a new route) in Cloudflare, then add the route's name
+  on Platforms; add a provider row there too so its free limits show on the Overview. Apps that already have their own gateway token
   (docs/setup.md, step 6) keep calling the gateway directly; their calls show up in the overview's totals.
 - **"Limits left" is an estimate, and says so.** No provider has an API that reports what is left: Gemini shows its
   free limits only in AI Studio, Cerebras documents no remaining-limit headers, and Groq's headers don't come back
   through the gateway. The overview shows each provider's published free limit (kept in
-  [`dashboard/src/limits.ts`](../dashboard/src/limits.ts), read 2026-12-21, correctable on the Limits page) minus
+  [`dashboard/src/limits.ts`](../dashboard/src/limits.ts), read 2026-12-21, correctable on the Platforms page) minus
   what Cloudflare's analytics counted through both gateways since 00:00 UTC. Calls made with the same provider keys
   outside the gateways aren't counted; Gemini's day starts at midnight Pacific time.
 
@@ -43,15 +59,16 @@ What the providers' pages said on 2026-12-21:
 |---|---|
 | Groq `llama-3.3-70b-versatile` | **Not in Groq's free plan table**, and the gateway got HTTP 404 for it on Dec 21. Check the Groq console; the hub may need another Groq model. |
 | Cerebras `gpt-oss-120b` | Free trial: 5 calls a minute, 30K tokens a minute (uncached), 1M tokens a day, while the $5 trial credit lasts. |
-| Google Gemini (all three models) | Only shown in AI Studio's rate-limit page; copy them in on the Limits page. |
+| Google Gemini (all three models) | Only shown in AI Studio's rate-limit page; copy them in on the Platforms page. |
 
 ## Adding people
 
 1. **Users > Add someone**: their Google email, member or admin, calls a day (200 is a good start), and whether they
    may use `hub-private`.
 2. Send them the dashboard's address yourself; the dashboard sends no email.
-3. They sign in with that Google account, try models on **Playground**, and make their own keys on **My keys**. Each
-   person's calls count against their own allowance, and all of it runs on your provider accounts.
+3. They sign in with that Google account, try models on **Playground**, register their apps on **Apps** (or make
+   personal keys on **My keys**), and copy the code from **Connect**. Each person's calls count against their own
+   allowance, and all of it runs on your provider accounts.
 4. To pause someone, set **Access** to off; to cut off a leaked key, **Revoke their keys**; **Remove** does both.
 
 ## Fixed on 2026-12-22
@@ -60,26 +77,49 @@ What the providers' pages said on 2026-12-21:
   Chrome send `Origin: null` on form posts, and the cross-site check refused that. Pages now send `same-origin`, and
   the check also accepts the browser's `Sec-Fetch-Site: same-origin` header. Tests cover both.
 
+## Connecting an app (AI Academy or a prototype)
+
+1. **Apps > Register an app**, with a daily limit and, if you like, only the models it needs.
+2. Make a key on the app's card and put it on the app's server as `HUB_KEY`, with
+   `HUB_BASE_URL=https://llm-hub-dashboard.sagebold99.workers.dev/v1`.
+3. Use any OpenAI-compatible client with those two settings. `GET /v1/usage` tells the app how much is left today;
+   `GET /v1/health` needs no key.
+4. Watch it on **Activity**, filtered to the app.
+
+Apps that already call the gateways directly with their own gateway token keep working; their calls show only in
+the Overview's totals and Cloudflare's own logs, not on Activity.
+
+## Added on 2026-12-22 (second round)
+
+Apps with their own keys and limits, the call log and Activity page, Connect, Platforms (add hub models and
+providers), the AI Academy look with a light and dark toggle, `GET /v1/usage` and `GET /v1/health`, and the daily
+clean-up. Migration `0003_apps_routes_logs.sql`.
+
 ## Testing
 
-- `npm test`: 29 tests on Node 22's runner, with Node's built-in SQLite playing D1.
+- `npm test`: 41 tests on Node 22's runner, with Node's built-in SQLite playing D1.
 - The full flow was also run in the Workers runtime (`wrangler dev --local`) against stand-ins for Google and
   Cloudflare (set `CF_API_BASE`, `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` in `.dev.vars`): sign-in, keys made with
   `Origin: null`, the `/v1` API with a key, playground, adding a member, the member's daily cap, limits, Setup's live
-  checks, revoking, sign-out, cross-site posts and unlisted accounts refused.
+  checks, revoking, sign-out, cross-site posts and unlisted accounts refused. On 2026-12-22 again with apps: an app
+  key's calls, its daily limit (429 `app_daily_limit`), its model list (403), `/v1/usage`, `/v1/health`, the
+  Activity numbers, adding a model and a provider, and the live checks.
 
 ## What the free plan covers
 
 Workers Free: 100,000 requests a day, 10 ms of CPU per request (the dashboard waits on the network, which doesn't
-count). D1 Free: 5 million rows read and 100,000 rows written a day, 5 GB. One hub call writes two rows (usage and
-the key's last use), so the dashboard can pass on tens of thousands of calls a day before D1 says no; the providers'
-free limits run out long before that.
+count). D1 Free: 5 million rows read and 100,000 rows written a day, 5 GB. One hub call writes about four rows (person's
+usage, app's usage, the call log and the key's last use), so the dashboard can pass on about 20,000 calls a day
+before D1 says no; the providers' free limits run out long before that. The call log stays small because it keeps
+30 days. Workers Logs (free) keeps 200,000 log lines a day for 3 days. One cron trigger of the 5 allowed is used.
 
 ## Where it runs
 
 **https://llm-hub-dashboard.sagebold99.workers.dev**, live since 2026-12-22 on the sagebold99 Cloudflare account
-(Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, migrations 0001 and 0002 applied).
-The form fix and redesign went live on 2026-12-22 (20:37 UTC upload, every secret and variable kept). Without the
+(Worker `llm-hub-dashboard`, D1 database `llm-hub-dashboard` in Asia-Pacific, migrations 0001 to 0003 applied).
+The form fix and redesign went live on 2026-12-22 (20:37 UTC upload, every secret and variable kept); apps, Activity,
+Connect, Platforms and the AI Academy look went live the same day (21:04 UTC upload, migration 0003 applied first,
+daily cron `17 3 * * *` set). Without the
 secrets in step 3 every page shows "isn't set up yet"; without `CF_ANALYTICS_TOKEN` the usage numbers stay blank.
 
 ## One-time setup (Rishi)
@@ -160,7 +200,7 @@ altogether: the hub runs only on Rishi's own provider accounts. Options that wou
   (bring your own key). It doesn't add capacity for AI Academy.
 - **More capacity for AI Academy:** your own accounts' paid tiers, or more free providers on your own accounts.
 
-## Calling the hub with a personal key
+## Calling the hub with a key
 
 ```bash
 curl https://llm-hub-dashboard.sagebold99.workers.dev/v1/chat/completions \
@@ -169,7 +209,8 @@ curl https://llm-hub-dashboard.sagebold99.workers.dev/v1/chat/completions \
 ```
 
 Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.sagebold99.workers.dev/v1`. Only chat
-is passed on; embeddings stay on the gateway (docs/calling.md). Streaming works, but streamed calls are counted
+is passed on; embeddings stay on the gateway (docs/calling.md). The dashboard's Connect page has the same code in
+more languages. Streaming works, but streamed calls are counted
 without their tokens.
 
 ## Developing
@@ -184,6 +225,8 @@ npx wrangler dev    # local run; put the secrets in dashboard/.dev.vars (git-ign
 
 ## Later
 
-- Per-user limits on tokens as well as calls.
+- Per-user and per-app limits on tokens as well as calls.
+- Embeddings through the dashboard (`/v1/embeddings`), once a gateway route for them is settled.
+- Alerts (email or a webhook) when an app's failure rate jumps.
 - Read Groq's remaining-limit headers if the gateway starts passing them on.
 - A custom domain, if the academy gets one on Cloudflare.
