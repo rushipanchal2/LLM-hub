@@ -8,6 +8,10 @@ server, no database, nothing to keep awake. Two gateways, `llm-hub` and `llm-hub
 with one route per model name, built from this repo by `scripts/cloudflare_gateway.py`. Setup:
 [docs/setup.md](docs/setup.md). Keep this repo private (step 1 there).
 
+**Dashboard:** a small web app on Cloudflare's free Workers plan: sign in with Google, see how much of each free
+limit is left today, try the model names, make personal keys, and (admins) add people. Setup and how it works:
+[docs/dashboard.md](docs/dashboard.md).
+
 ```
 apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Gemini (free tiers, your keys)
                                              llm-hub-private ──▶ Groq · Cerebras only
@@ -42,6 +46,7 @@ script).
 | 3 | Weekly usage report per app, job and provider | built (`scripts/usage.py`, weekly workflow) |
 | 4 | Shared Python and TypeScript clients; guides for LinkAgent, the router and Autodev; Claude-format endpoint | built ([docs/apps.md](docs/apps.md)) |
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
+| + | Dashboard: Google sign-in, free limits left, playground, personal keys, users (Cloudflare Worker + D1, free) | built, not deployed ([docs/dashboard.md](docs/dashboard.md)) |
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 
 Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in
@@ -51,6 +56,7 @@ Left for later, on purpose: Redis for the cache (only if the usage report shows 
 
 | Path | What |
 |---|---|
+| `dashboard/` | the hub dashboard (Cloudflare Worker + D1): Google sign-in, limits overview, playground, keys, users ([docs/dashboard.md](docs/dashboard.md)) |
 | `cloudflare.yaml` | the Cloudflare gateways: which model names each has, logs, rate limit, provider names |
 | `scripts/cloudflare_gateway.py` | `show`, `plan`, `apply`: builds the gateways and routes from `cloudflare.yaml` + `config/config.yaml` |
 | `tests/cloudflare_smoke.py` | live check: one call per route on a gateway, with an app token |

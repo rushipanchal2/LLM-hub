@@ -1,0 +1,173 @@
+// Provider free-tier limits and how much of them the hub used today.
+//
+// No provider offers an API that says "this much is left": Gemini shows its limits only in AI Studio, Cerebras lists
+// none in its headers docs, and Groq's remaining-limit headers don't come back through the gateway. So "left" here is
+// the provider's published limit minus what Cloudflare's analytics counted through both gateways. Calls made with the
+// same provider keys outside the gateway are not counted. Admins can correct a limit on the Limits page when a
+// provider changes it.
+
+import type { LimitOverride } from "./db.ts";
+
+export type Limit = {
+  provider: string; // Cloudflare's provider name, as analytics reports it
+  model: string; // model id, as analytics reports it
+  routes: string[]; // hub model names that use it
+  rpm: number | null;
+  rpd: number | null;
+  tpm: number | null;
+  tpd: number | null;
+  resets: string; // when the daily numbers start again, per the provider
+  source: string; // where the numbers come from
+  console: string; // where to see the provider's own numbers
+  note: string;
+  edited?: { by: string; at: string };
+};
+
+/** Published free-tier limits for the models in config/config.yaml, as read on the providers' pages on 2026-12-21. */
+export const DEFAULT_LIMITS: Limit[] = [
+  {
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    routes: ["hub-fast", "hub-json", "hub-private"],
+    rpm: null,
+    rpd: null,
+    tpm: null,
+    tpd: null,
+    resets: "rolling",
+    source: "https://console.groq.com/docs/rate-limits",
+    console: "https://console.groq.com/settings/limits",
+    note: "Not in Groq's free plan table on 2026-12-21, and the gateway got 404 for it. Check the Groq console.",
+  },
+  {
+    provider: "cerebras",
+    model: "gpt-oss-120b",
+    routes: ["hub-fast", "hub-json", "hub-private"],
+    rpm: 5,
+    rpd: null,
+    tpm: 30_000,
+    tpd: 1_000_000,
+    resets: "rolling",
+    source: "https://inference-docs.cerebras.ai/support/rate-limits",
+    console: "https://cloud.cerebras.ai",
+    note: "Free trial: these limits hold while the $5 trial credit lasts. 30K tokens a minute uncached, 1M an hour.",
+  },
+  {
+    provider: "google-ai-studio",
+    model: "gemini-3.5-flash-lite",
+    routes: ["hub-fast", "hub-json"],
+    rpm: null,
+    rpd: null,
+    tpm: null,
+    tpd: null,
+    resets: "midnight Pacific time",
+    source: "https://aistudio.google.com/docs/rate-limits",
+    console: "https://aistudio.google.com/rate-limit",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+  },
+  {
+    provider: "google-ai-studio",
+    model: "gemini-3.6-flash",
+    routes: ["hub-long"],
+    rpm: null,
+    rpd: null,
+    tpm: null,
+    tpd: null,
+    resets: "midnight Pacific time",
+    source: "https://aistudio.google.com/docs/rate-limits",
+    console: "https://aistudio.google.com/rate-limit",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+  },
+  {
+    provider: "google-ai-studio",
+    model: "gemini-embedding-001",
+    routes: ["hub-embed"],
+    rpm: null,
+    rpd: null,
+    tpm: null,
+    tpd: null,
+    resets: "midnight Pacific time",
+    source: "https://aistudio.google.com/docs/rate-limits",
+    console: "https://aistudio.google.com/rate-limit",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+  },
+];
+
+export function withOverrides(defaults: Limit[], overrides: LimitOverride[]): Limit[] {
+  return defaults.map((d) => {
+    const o = overrides.find((x) => x.provider === d.provider && x.model === d.model);
+    if (!o) return d;
+    return {
+      ...d,
+      rpm: o.rpm,
+      rpd: o.rpd,
+      tpm: o.tpm,
+      tpd: o.tpd,
+      note: o.note || d.note,
+      edited: { by: o.updated_by, at: o.updated_at },
+    };
+  });
+}
+
+/** One group from Cloudflare's aiGatewayRequestsAdaptiveGroups. */
+export type UsageGroup = {
+  count: number;
+  sum: { tokensIn: number; tokensOut: number; erroredRequests: number };
+  dimensions: { gateway: string; provider: string; model: string; rateLimited?: number };
+};
+
+export type Counted = { requests: number; tokens: number; errors: number };
+
+const zero = (): Counted => ({ requests: 0, tokens: 0, errors: 0 });
+
+/** Adds up groups per provider + model. Rows with provider "unknown" are the dynamic routes' own steps, not provider
+ * calls, so they're left out; the provider call that follows each step is counted instead. */
+export function countByModel(groups: UsageGroup[]): Map<string, Counted> {
+  const out = new Map<string, Counted>();
+  for (const g of groups) {
+    const { provider, model } = g.dimensions;
+    if (!provider || provider === "unknown") continue;
+    const key = `${provider}|${model}`;
+    const c = out.get(key) ?? zero();
+    c.requests += g.count;
+    c.tokens += (g.sum.tokensIn ?? 0) + (g.sum.tokensOut ?? 0);
+    c.errors += g.sum.erroredRequests ?? 0;
+    out.set(key, c);
+  }
+  return out;
+}
+
+export type LimitRow = Limit & {
+  today: Counted;
+  lastMinute: Counted;
+  requestsLeft: number | null; // rpd - requests today
+  tokensLeft: number | null; // tpd - tokens today
+  usedShare: number | null; // 0..1, the larger of the two shares we can work out
+};
+
+export function limitRows(limits: Limit[], today: Map<string, Counted>, lastMinute: Map<string, Counted>): LimitRow[] {
+  return limits.map((l) => {
+    const t = today.get(`${l.provider}|${l.model}`) ?? zero();
+    const m = lastMinute.get(`${l.provider}|${l.model}`) ?? zero();
+    const requestsLeft = l.rpd === null ? null : Math.max(0, l.rpd - t.requests);
+    const tokensLeft = l.tpd === null ? null : Math.max(0, l.tpd - t.tokens);
+    const shares = [l.rpd ? t.requests / l.rpd : null, l.tpd ? t.tokens / l.tpd : null].filter((s): s is number => s !== null);
+    return {
+      ...l,
+      today: t,
+      lastMinute: m,
+      requestsLeft,
+      tokensLeft,
+      usedShare: shares.length ? Math.min(1, Math.max(...shares)) : null,
+    };
+  });
+}
+
+/** Turns a form field into a limit: blank means unknown. */
+export function parseLimit(value: unknown): number | null {
+  const text = String(value ?? "").replace(/[,_\s]/g, "").trim().toLowerCase();
+  if (!text) return null;
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2] === "k" ? 1_000 : m[2] === "m" ? 1_000_000 : 1);
+  return Number.isFinite(n) && n >= 0 && n <= 1e12 ? Math.round(n) : null;
+}

@@ -1,0 +1,149 @@
+# Hub dashboard
+
+A small web app for the hub, in [`dashboard/`](../dashboard). It runs as a **Cloudflare Worker with a D1 database**
+on Cloudflare's free plan, in the same Cloudflare account as the gateways (sagebold99). No server, no card.
+
+| Page | Who | What |
+|---|---|---|
+| Sign in | anyone | **Sign in with Google**. Only accounts on the dashboard's list (or in `ADMIN_EMAILS`) get in. |
+| Overview | everyone | Free limits left per provider and model today, calls in the last minute, your own calls left today, all hub calls today. |
+| Playground | everyone | Send a prompt to `hub-fast`, `hub-json`, `hub-long` (and `hub-private` if opened for you). |
+| My keys | everyone | Personal keys (`hubk_...`) for scripts and apps; shown once, stored only as a hash, up to 5 each. |
+| Users | admins | Add a Google account as member or admin, set calls a day, open `hub-private`, switch off, remove. Change log. |
+| Limits | admins | Correct a provider's limits when its own page shows other numbers. |
+
+## How it works
+
+```
+browser ──Google sign-in──▶ dashboard Worker ──(dashboard's gateway token)──▶ llm-hub / llm-hub-private ──▶ providers
+scripts ──hubk_ key ──────▶   (D1: users, keys,  ──(analytics token)──────────▶ Cloudflare analytics (usage numbers)
+                               usage, limits)
+```
+
+- **Secrets stay in the Worker.** The Google client secret, the gateway tokens and the analytics token are Worker
+  secrets. The browser gets one signed, HttpOnly session cookie (12 hours); pages have no scripts and a strict
+  content policy. Every form checks it came from the dashboard itself.
+- **Users** are rows in D1, not Cloudflare tokens: adding someone needs no Cloudflare change, and removing them signs
+  them out at their next page and revokes their keys. The last admin can't be removed or demoted.
+- **Calls through the dashboard** (Playground and `hubk_` keys) go to the gateway routes with the dashboard's own
+  gateway token, tagged with the user's email (`cf-aig-metadata`), with prompt text kept out of Cloudflare's logs.
+  Each call counts against the user's daily allowance (UTC day). Apps that already have their own gateway token
+  (docs/setup.md, step 6) keep calling the gateway directly; their calls show up in the overview's totals.
+- **"Limits left" is an estimate, and says so.** No provider has an API that reports what is left: Gemini shows its
+  free limits only in AI Studio, Cerebras documents no remaining-limit headers, and Groq's headers don't come back
+  through the gateway. The overview shows each provider's published free limit (kept in
+  [`dashboard/src/limits.ts`](../dashboard/src/limits.ts), read 2026-12-21, correctable on the Limits page) minus
+  what Cloudflare's analytics counted through both gateways since 00:00 UTC. Calls made with the same provider keys
+  outside the gateways aren't counted; Gemini's day starts at midnight Pacific time.
+
+What the providers' pages said on 2026-12-21:
+
+| Provider and model | Published free limit |
+|---|---|
+| Groq `llama-3.3-70b-versatile` | **Not in Groq's free plan table**, and the gateway got HTTP 404 for it on Dec 21. Check the Groq console; the hub may need another Groq model. |
+| Cerebras `gpt-oss-120b` | Free trial: 5 calls a minute, 30K tokens a minute (uncached), 1M tokens a day, while the $5 trial credit lasts. |
+| Google Gemini (all three models) | Only shown in AI Studio's rate-limit page; copy them in on the Limits page. |
+
+## What the free plan covers
+
+Workers Free: 100,000 requests a day, 10 ms of CPU per request (the dashboard waits on the network, which doesn't
+count). D1 Free: 5 million rows read and 100,000 rows written a day, 5 GB. One hub call writes two rows (usage and
+the key's last use), so the dashboard can pass on tens of thousands of calls a day before D1 says no; the providers'
+free limits run out long before that.
+
+## One-time setup (Rishi)
+
+Everything below is under the **sagebold99** accounts. Never paste a secret into a chat, an issue or a file in this
+repo: secrets go into hidden prompts (`wrangler secret put`) or Cloudflare's dashboard.
+
+### 1. Find the dashboard's address
+
+In Cloudflare: **Workers & Pages**. The account's workers.dev subdomain is shown there (make one if asked; it's
+free). The dashboard will live at `https://llm-hub-dashboard.<subdomain>.workers.dev`.
+
+### 2. Make the Google sign-in client
+
+In [Google Cloud console](https://console.cloud.google.com), signed in as sagebold99, in a project of that account
+(no billing needed):
+
+1. **Google Auth Platform > Branding**: app name `LLM hub`, your support email.
+2. **Audience**: **External**, and leave it in **Testing**. The dashboard asks only for `openid` and `email`, so
+   people don't have to be on Google's test-user list; the dashboard's own Users page decides who gets in.
+3. **Clients > Create client > Web application**, name `llm-hub-dashboard`, **Authorized redirect URI**
+   `https://llm-hub-dashboard.<subdomain>.workers.dev/auth/callback`. Create, and keep the client ID and secret for
+   step 5.
+
+### 3. Make two Cloudflare tokens
+
+1. **AI > AI Gateway > llm-hub > Settings > Create token for this gateway**, named `dashboard`. If you want
+   `hub-private` in the dashboard too, do the same on **llm-hub-private**.
+2. **My Profile > API Tokens > Create Token > Create Custom Token**, named `llm-hub dashboard analytics`, permission
+   **Account · Account Analytics · Read**, limited to your account. It can only read usage numbers.
+
+### 4. Make the database and the Worker
+
+On your computer (Node 22):
+
+```bash
+cd LLM-hub/dashboard
+npm ci
+npx wrangler login                                   # as sagebold99
+npx wrangler d1 create llm-hub-dashboard             # prints a database_id: put it in wrangler.jsonc
+npx wrangler d1 migrations apply llm-hub-dashboard --remote
+```
+
+### 5. Add the secrets
+
+Each command asks for the value hidden:
+
+```bash
+npx wrangler secret put CF_ACCOUNT_ID          # Cloudflare account id
+npx wrangler secret put GOOGLE_CLIENT_ID       # step 2
+npx wrangler secret put GOOGLE_CLIENT_SECRET   # step 2
+npx wrangler secret put SESSION_SECRET         # any long random text, e.g. from: openssl rand -base64 32
+npx wrangler secret put ADMIN_EMAILS           # sagebold99@gmail.com (comma separated if more)
+npx wrangler secret put CF_ANALYTICS_TOKEN     # step 3.2
+npx wrangler secret put HUB_TOKEN              # step 3.1, llm-hub
+npx wrangler secret put HUB_PRIVATE_TOKEN      # optional, step 3.1, llm-hub-private
+```
+
+`wrangler secret put` may make the Worker before its first deploy; that's fine.
+
+### 6. Deploy
+
+```bash
+npx wrangler deploy
+```
+
+Open `https://llm-hub-dashboard.<subdomain>.workers.dev`, sign in with an `ADMIN_EMAILS` account, and add people
+on **Users**. Tell them the address yourself: the dashboard sends no email.
+
+To shut the dashboard off: delete its gateway tokens (step 3.1). To sign everyone out: change `SESSION_SECRET`.
+
+## Calling the hub with a personal key
+
+```bash
+curl https://llm-hub-dashboard.<subdomain>.workers.dev/v1/chat/completions \
+  -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"hub-fast","messages":[{"role":"user","content":"Say hello"}]}'
+```
+
+Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.<subdomain>.workers.dev/v1`. Only chat
+is passed on; embeddings stay on the gateway (docs/calling.md). Streaming works, but streamed calls are counted
+without their tokens.
+
+## Developing
+
+```bash
+cd dashboard
+npm ci
+npm run typecheck
+npm test            # Node 22's test runner; D1 is played by Node's built-in SQLite with the real migrations
+npx wrangler dev    # local run; put the secrets in dashboard/.dev.vars (git-ignored)
+```
+
+## Later
+
+- Per-user limits on tokens as well as calls.
+- Read Groq's remaining-limit headers if the gateway starts passing them on.
+- A custom domain, if the academy gets one on Cloudflare.
