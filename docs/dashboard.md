@@ -128,7 +128,8 @@ prototypes draw from. The providers' terms, read 2026-12-22, don't allow that:
   "may not resell or lease access to its Account". It is less direct than the other two, but a pool of strangers'
   accounts doesn't fit it.
 
-So the dashboard doesn't take anyone's provider keys. What fits the terms:
+So the dashboard doesn't take anyone's provider keys. On 2026-12-22 Rishi chose to leave other people's keys out
+altogether: the hub runs only on Rishi's own provider accounts. Options that would fit the terms, for later:
 
 - **Each person's own key for their own calls:** someone adds their key and only their own dashboard calls use it
   (bring your own key). It doesn't add capacity for AI Academy.
