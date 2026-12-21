@@ -173,11 +173,20 @@ def credentials() -> tuple[str, str]:
 
 def sync(apply: bool) -> int:
     cf = Cloudflare(*credentials())
+    status, data = cf.call("GET", "/gateways")
+    if status >= 300 or data.get("success") is False:
+        msgs = "; ".join(str(e.get("message")) for e in data.get("errors") or []) or f"HTTP {status}"
+        raise SystemExit(f"Cloudflare refused to list AI gateways: {msgs}\nCheck the token: permission Account > AI "
+                         "Gateway > Edit, Account Resources including this account, and the account id.")
     want = desired()
     changes = 0
     for gid, g in want.items():
         status, data = cf.call("GET", f"/gateways/{gid}")
         exists = status == 200 and data.get("success") is not False
+        if not exists and status != 404:
+            msgs = "; ".join(str(e.get("message")) for e in data.get("errors") or []) or f"HTTP {status}"
+            if "not found" not in msgs.lower():
+                raise SystemExit(f"Cloudflare refused to read gateway {gid}: {msgs}")
         current = data.get("result") or {} if exists else {}
         diff = {k: v for k, v in g["settings"].items() if current.get(k) != v}
         if not exists:
