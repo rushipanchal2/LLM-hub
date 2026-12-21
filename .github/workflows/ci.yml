@@ -31,8 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # render-free: the same limits as Render's free instance (512 MB, no swap, 0.1 CPU), so a LiteLLM upgrade
-        # or config change that no longer fits shows up here before it reaches the live hub.
+        # render-free: the same limits as Render's free instance (512 MB, no swap, 0.1 CPU), to see whether the hub
+        # fits there. First result (Dec 21): with migrations at start-up it was OOM-killed at 512 MB (875 MB unlimited).
         size: [unlimited, render-free]
     services:
       postgres:
@@ -60,7 +60,17 @@ jobs:
           python tests/fake_provider.py 8099 &   # answers hub-fast and hub-private, so the cache can be tested
           python tests/make_test_config.py "$RUNNER_TEMP/test-config.yaml"
           limits=""
-          [ "${{ matrix.size }}" = render-free ] && limits="--memory 512m --memory-swap 512m --cpus 0.1"
+          if [ "${{ matrix.size }}" = render-free ]; then
+            # Render-free runs the hub with the database tables already made (DISABLE_SCHEMA_UPDATE), as the
+            # live hub would after its one-time migration, because the migration itself needs more memory.
+            docker run -d --name migrate --network host \
+              -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
+              -e DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/litellm" \
+              -e LITELLM_MASTER_KEY llm-hub:ci
+            python -c "import sys,os; sys.path.insert(0,'tests'); from smoke_test import Hub, wait_ready; wait_ready(Hub(os.environ['HUB_URL'], os.environ['LITELLM_MASTER_KEY']))"
+            docker rm -f migrate >/dev/null
+            limits="--memory 512m --memory-swap 512m --cpus 0.1 -e DISABLE_SCHEMA_UPDATE=true"
+          fi
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           docker run -d --name hub --network host $limits \
             -v "$RUNNER_TEMP/test-config.yaml:/app/config.yaml:ro" \
