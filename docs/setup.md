@@ -1,90 +1,116 @@
 # One-time setup (Rishi)
 
-All on free plans, under the academy's sagebold99 accounts. Nothing deploys until step 5. The hub goes into the existing Google Cloud
-project `ai-acedemy` (Mumbai), so it shares that project's billing account and its $15 budget alert.
+The hub runs on **Cloudflare's AI Gateway**, on Cloudflare's free plan: no server, no database, no card, nothing that
+sleeps. Everything sits under the academy's **sagebold99** accounts. Never paste a key or token into a chat, an issue
+or a file in this repo: each one goes straight into Cloudflare's dashboard, a hidden prompt, or an app's own secrets.
 
-## 1. Get the provider keys
+The self-hosted LiteLLM hub (Google Cloud Run) is kept for later in [setup-cloud-run.md](setup-cloud-run.md).
 
-Free accounts. Keep each key somewhere private until step 4.
+## What you get
 
-| Provider | Where | Secret name in step 4 |
+| Gateway | For | Routes (model names) |
 |---|---|---|
-| Groq | https://console.groq.com/keys | `llm-hub-groq-api-key` |
-| Cerebras | https://cloud.cerebras.ai | `llm-hub-cerebras-api-key` |
-| Google Gemini | https://aistudio.google.com/apikey | `llm-hub-gemini-api-key` |
-| OpenRouter | https://openrouter.ai/keys | `llm-hub-openrouter-api-key` |
-| Anthropic (optional, paid) | https://console.anthropic.com | `llm-hub-anthropic-api-key` |
+| `llm-hub` | AI Academy, the notification router, Autodev | `hub-fast`, `hub-json`, `hub-long`, plus embeddings |
+| `llm-hub-private` | LinkAgent (resumes, personal messages): no logs, no cache | `hub-private` (Groq, Cerebras only) |
 
-## 2. Create the database
+Each route tries its providers in order and moves to the next when one fails or hits its free limit. See them with
+`python3 scripts/cloudflare_gateway.py show`.
 
-The hub needs a small Postgres database for its keys and usage log. Free Neon (used for the test deploy):
+## 1. Move the repo to sagebold99 and make it private
 
-1. Sign up at https://neon.tech on the free plan and make a project named `llm-hub`. Pick the Asia Pacific region
-   nearest Mumbai (Singapore if Mumbai isn't listed).
-2. On the project's dashboard, press **Connect**, turn **Connection pooling off**, and copy the connection string.
-   It looks like `postgresql://USER:PASSWORD@ep-NAME.REGION.aws.neon.tech/neondb?sslmode=require`. LiteLLM runs its
-   schema migrations at start-up, and those need the direct connection, not the pooled one.
-3. Store it with `bash scripts/gcp/set-secret.sh llm-hub-database-url` in step 4; never paste it in chat or a file.
-4. Neon's free compute sleeps after a few idle minutes and wakes on the next query, so the first call after a
-   quiet spell takes a moment longer.
+1. Signed in to GitHub as `rushipanchal2`, open this repo's **Settings > General > Danger Zone > Transfer**, and
+   transfer it to `sagebold99-gif`. The old address redirects; history and pull requests come along.
+2. Signed in as `sagebold99-gif`, same page: **Change repository visibility > Make private**.
 
-Supabase works too (a free project, its **Session pooler** string on port 5432, which Cloud Run reaches over IPv4),
-but a free Supabase organization holds only 2 active projects.
+## 2. Make the Cloudflare account
 
-## 3. Google Cloud: one script
+Sign up at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) with the sagebold99 email, on the Free plan.
+You don't need to add a website or a card. Note the **Account ID**: it's on the account's home page (the
+three-dot menu next to the account name, **Copy account ID**) and in the dashboard's address after `dash.cloudflare.com/`.
 
-Open Cloud Shell in the `ai-acedemy` project and run (the repo id ties sign-in to this repository only):
+## 3. Get the provider keys
 
-```bash
-git clone https://github.com/rushipanchal2/LLM-hub.git && cd LLM-hub
-bash scripts/gcp/setup.sh ai-acedemy   # the hub repo's id (1504250024) is built in
+Free accounts, signed up with sagebold99. Keep each key in a password manager until step 5.
+
+| Provider | Where |
+|---|---|
+| Groq | https://console.groq.com/keys |
+| Cerebras | https://cloud.cerebras.ai |
+| Google Gemini (AI Studio) | https://aistudio.google.com/apikey |
+
+Use your own keys only: Groq, Gemini and Cerebras terms don't allow pooling other people's free keys. Each app gets
+its own Cloudflare token instead (step 6).
+
+## 4. Make the gateways and routes (one script)
+
+1. In Cloudflare: **My Profile > API Tokens > Create Token > Create Custom Token**. Name it `llm-hub setup`, give it
+   the permission **Account · AI Gateway · Edit**, limited to your account, and create it. Copy it.
+2. On your computer:
+
+   ```bash
+   git clone https://github.com/sagebold99-gif/LLM-hub.git && cd LLM-hub
+   pip install pyyaml
+   python3 scripts/cloudflare_gateway.py plan    # asks for the account id and the token (hidden); changes nothing
+   python3 scripts/cloudflare_gateway.py apply   # makes the two gateways and their four routes
+   ```
+
+   Both gateways are made with **authentication on** (every call needs a Cloudflare token) and **your own keys
+   only**, so Cloudflare never bills you through its own credits.
+3. Delete the `llm-hub setup` token afterwards (**My Profile > API Tokens**); make a new one when routes change.
+
+If Cloudflare refuses a step, the script stops and shows Cloudflare's message. Send me that message, never the token.
+
+## 5. Add the provider keys to the gateways
+
+In Cloudflare: **AI > AI Gateway**, open the gateway, then **Provider Keys > Add**. If Cloudflare asks to make a
+Secrets Store first, accept its default.
+
+- `llm-hub`: Groq, Cerebras, Google AI Studio.
+- `llm-hub-private`: Groq and Cerebras only. Leave Google out: its free tier may use inputs to improve its models.
+
+## 6. Make one token per app
+
+Open each gateway's **Settings** and use **Create token for this gateway**, once per app, named after the app:
+
+| Gateway | Tokens |
+|---|---|
+| `llm-hub` | `academy-content`, `academy-web`, `notification-router`, `autodev` |
+| `llm-hub-private` | `linkagent` |
+
+Put each token straight into its app's own secrets, with the hub's address and gateway:
+
+```
+HUB_URL=https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1
+HUB_GATEWAY=llm-hub            # or llm-hub-private for LinkAgent
+HUB_KEY=<that app's token>
 ```
 
-It turns on the needed services, makes an image store `llm-hub`, two service accounts (`llm-hub-deployer` for
-GitHub Actions, `llm-hub-runtime` for the hub), one Google identity per app in `apps.yaml` (`hubc-<app>`, the only
-callers the private hub lets in besides you), and keyless GitHub sign-in for this repo's `main` branch and for the
-academy repo's workflows (as `hubc-academy-content` and `hubc-academy-web` only).
-It prints three values: add them in GitHub under **Settings > Secrets and variables > Actions > Variables**
-(`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`).
+To shut an app out, delete its token in the same place.
 
-## 4. Store the secrets
-
-Still in Cloud Shell, one at a time. Each command asks for the value without showing it, and lets only the hub's
-runtime account read that one secret.
+## 7. Check it
 
 ```bash
-bash scripts/gcp/set-secret.sh llm-hub-master-key --generate   # admin key, made for you
-bash scripts/gcp/set-secret.sh llm-hub-database-url            # the string from step 2
-bash scripts/gcp/set-secret.sh llm-hub-groq-api-key
-bash scripts/gcp/set-secret.sh llm-hub-cerebras-api-key
-bash scripts/gcp/set-secret.sh llm-hub-gemini-api-key
-bash scripts/gcp/set-secret.sh llm-hub-openrouter-api-key
+CLOUDFLARE_ACCOUNT_ID=<account id> python3 tests/cloudflare_smoke.py llm-hub
+CLOUDFLARE_ACCOUNT_ID=<account id> python3 tests/cloudflare_smoke.py llm-hub-private
 ```
 
-Leave out `llm-hub-anthropic-api-key` until you decide to give an app `hub-premium`. `llm-hub-redis-url` is optional too (docs/operations.md, Redis for the cache).
-
-## 5. Deploy
-
-GitHub: **Actions > Deploy to Cloud Run > Run workflow**. It builds the image, deploys `llm-hub` as a private
-service, lets in the deploy and each app's Google identity, checks that a call without Google sign-in is refused,
-then calls every free model name once with a throwaway key. The run's summary shows the hub's address.
-
-## 6. Make the app keys
-
-In Cloud Shell (the scripts sign in to the private hub as you, with `gcloud auth print-identity-token`):
-
-```bash
-HUB_URL=https://llm-hub-<number>.asia-south1.run.app python3 scripts/keys.py plan
-HUB_URL=https://llm-hub-<number>.asia-south1.run.app python3 scripts/keys.py apply
-```
-
-Each app's key goes into Secret Manager as `llm-hub-key-<app>`; nothing is printed.
-
-## 7. Turn on the weekly usage report
-
-Add the repository variable `HUB_URL` (the hub's address from step 5). The **Usage report** workflow then runs every
-Monday; see docs/operations.md.
+Each asks for one app token of that gateway (hidden), calls every route once and, on `llm-hub`, makes one embedding.
+If a route fails, the gateway's **Logs** page shows which provider refused and why.
 
 ## 8. Move the apps
 
-AI Academy first (its own `docs/llm-hub.md`), then the others: [apps.md](apps.md).
+AI Academy first, then the others: [apps.md](apps.md).
+
+## What the free plan means
+
+- **Always on:** Cloudflare runs the gateway; there is nothing to wake up and nothing to keep running.
+- **Limits are the providers':** Groq, Cerebras and Gemini free limits still apply. The gateway lets 120 calls a
+  minute through on `llm-hub` and 30 on `llm-hub-private`, and moves to the next provider when one says no.
+- **Logs:** `llm-hub` keeps a log of each call (model, tokens, speed, errors) for the dashboard's analytics; the
+  shared clients ask Cloudflare not to keep prompt or answer text. `llm-hub-private` keeps no log at all.
+- **Not checked yet:** Cloudflare's pages say AI Gateway is on every plan but don't say outright that dynamic
+  routes and stored provider keys (marked beta) are included on Free. If the dashboard asks for a paid plan at step 4
+  or 5, stop there and tell me.
+- **Different from the self-hosted hub:** any token on a gateway can call any route on it (all the apps are yours),
+  there are no per-app budgets, Groq is always tried first instead of spreading calls across providers, and paid
+  Claude (`hub-premium`) isn't set up. The weekly usage report is replaced by the gateway's **Analytics** page.

@@ -1,5 +1,23 @@
 # Operations
 
+## On Cloudflare (the hub today)
+
+- **See the routes:** `python3 scripts/cloudflare_gateway.py show`.
+- **Change a route** (a provider, its order, a model id): edit `config/config.yaml` or `cloudflare.yaml`, merge, then
+  with a fresh `AI Gateway · Edit` token: `python3 scripts/cloudflare_gateway.py plan`, then `apply`. Delete the token
+  after.
+- **A new app:** add it to `apps.yaml` (`show` says which gateway it lands on), make it a token in that gateway's
+  Settings, and put the three settings in the app (docs/setup.md, step 6).
+- **Shut an app out or rotate its token:** delete its token in the gateway's Settings; make a new one if needed.
+- **A provider key changed or leaked:** replace it under the gateway's **Provider Keys** (both gateways for Groq and
+  Cerebras). Revoke the old one at the provider.
+- **Usage:** the gateway's **Analytics** page (calls, tokens, errors, cache hits) and **Logs** (each call, each
+  provider tried), filterable by the `tags` metadata the clients send. `llm-hub-private` keeps no logs.
+- **A model id was retired:** `tests/cloudflare_smoke.py` or the Logs page shows it; change it in
+  `config/config.yaml`, merge, `plan`, `apply`.
+
+The rest of this page is for the self-hosted LiteLLM hub (later, on Cloud Run).
+
 Hub address: shown on the latest **Deploy to Cloud Run** run. `HUB_URL` below means that address.
 
 ## Give a new app a key

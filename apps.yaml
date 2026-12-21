@@ -1,4 +1,6 @@
-# One hub key per app. scripts/keys.py creates any key that's missing and keeps limits in step with this file.
+# One hub key per app. On Cloudflare (now) this file decides which gateway each app uses (cache: false apps go to
+# llm-hub-private) and the rest applies to the self-hosted hub (later).
+# scripts/keys.py creates any key that's missing and keeps limits in step with this file.
 # Keys are stored in Secret Manager as llm-hub-key-<app>; their values are never printed.
 #
 #   models        model names the app may call (config/config.yaml)
