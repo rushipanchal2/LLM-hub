@@ -159,6 +159,22 @@ class Cloudflare:
         return data.get("result") if isinstance(data.get("result"), (dict, list)) else {}
 
 
+    def list_routes(self, gid: str) -> list[dict]:
+        """The routes list answers {"data": {"routes": [...]}} (not "result"), one page at a time."""
+        out, page = [], 1
+        while True:
+            status, data = self.call("GET", f"/gateways/{gid}/routes?page={page}&per_page=50")
+            if status >= 300 or data.get("success") is False:
+                msgs = "; ".join(str(e.get("message")) for e in data.get("errors") or []) or f"HTTP {status}"
+                raise SystemExit(f"Cloudflare refused to list routes of {gid}: {msgs}")
+            body = data.get("data") or data.get("result") or {}
+            batch = body.get("routes", []) if isinstance(body, dict) else body
+            out += batch
+            if len(batch) < 50:
+                return out
+            page += 1
+
+
 def credentials() -> tuple[str, str]:
     account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or input("Cloudflare account id: ").strip()
     token = os.environ.get("CLOUDFLARE_API_TOKEN")
@@ -203,9 +219,12 @@ def sync(apply: bool) -> int:
         else:
             print(f"= gateway {gid}")
 
-        routes = {} if not exists else {r["name"]: r for r in (cf.must("GET", f"/gateways/{gid}/routes") or [])}
+        routes = {} if not exists else {r["name"]: r for r in cf.list_routes(gid)}
         for name, elements in g["routes"].items():
             have = routes.get(name)
+            if have is not None:   # the list leaves out the graph; the route itself has it under version.data
+                one = cf.must("GET", f"/gateways/{gid}/routes/{have['id']}")
+                have = {**have, "elements": one.get("elements") or (one.get("version") or {}).get("data")}
             if have is None:
                 print(f"+ route {gid}/dynamic/{name}: {describe(elements)}")
                 changes += 1
