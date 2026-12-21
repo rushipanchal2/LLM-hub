@@ -8,6 +8,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },
+  // Once a day: delete call-log rows older than 30 days (src/index.ts, scheduled). Free plans allow 5 cron triggers.
+  "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
     "HUB_GATEWAY": "llm-hub",
     "HUB_PRIVATE_GATEWAY": "llm-hub-private"

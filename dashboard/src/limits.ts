@@ -3,8 +3,8 @@
 // No provider offers an API that says "this much is left": Gemini shows its limits only in AI Studio, Cerebras lists
 // none in its headers docs, and Groq's remaining-limit headers don't come back through the gateway. So "left" here is
 // the provider's published limit minus what Cloudflare's analytics counted through both gateways. Calls made with the
-// same provider keys outside the gateway are not counted. Admins can correct a limit on the Limits page when a
-// provider changes it.
+// same provider keys outside the gateway are not counted. Admins can correct a limit on the Platforms page when a
+// provider changes it, and add rows for new providers there.
 
 import type { LimitOverride } from "./db.ts";
 
@@ -21,6 +21,7 @@ export type Limit = {
   console: string; // where to see the provider's own numbers
   note: string;
   edited?: { by: string; at: string };
+  added?: boolean; // added by an admin, not built in
 };
 
 /** Published free-tier limits for the models in config/config.yaml, as read on the providers' pages on 2026-12-21. */
@@ -62,7 +63,7 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "midnight Pacific time",
     source: "https://aistudio.google.com/docs/rate-limits",
     console: "https://aistudio.google.com/rate-limit",
-    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
   },
   {
     provider: "google-ai-studio",
@@ -75,7 +76,7 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "midnight Pacific time",
     source: "https://aistudio.google.com/docs/rate-limits",
     console: "https://aistudio.google.com/rate-limit",
-    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
   },
   {
     provider: "google-ai-studio",
@@ -88,12 +89,12 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "midnight Pacific time",
     source: "https://aistudio.google.com/docs/rate-limits",
     console: "https://aistudio.google.com/rate-limit",
-    note: "Google shows free limits only in AI Studio. Copy them in on the Limits page.",
+    note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
   },
 ];
 
 export function withOverrides(defaults: Limit[], overrides: LimitOverride[]): Limit[] {
-  return defaults.map((d) => {
+  const builtIn = defaults.map((d) => {
     const o = overrides.find((x) => x.provider === d.provider && x.model === d.model);
     if (!o) return d;
     return {
@@ -106,6 +107,27 @@ export function withOverrides(defaults: Limit[], overrides: LimitOverride[]): Li
       edited: { by: o.updated_by, at: o.updated_at },
     };
   });
+  // Rows an admin added for a new provider or model.
+  const added = overrides
+    .filter((o) => o.extra === 1 && !defaults.some((d) => d.provider === o.provider && d.model === o.model))
+    .map(
+      (o): Limit => ({
+        provider: o.provider,
+        model: o.model,
+        routes: (o.routes ?? "").split(",").map((r) => r.trim()).filter(Boolean),
+        rpm: o.rpm,
+        rpd: o.rpd,
+        tpm: o.tpm,
+        tpd: o.tpd,
+        resets: "per the provider",
+        source: o.console || "",
+        console: o.console || "",
+        note: o.note || "Added on the Platforms page.",
+        edited: { by: o.updated_by, at: o.updated_at },
+        added: true,
+      }),
+    );
+  return [...builtIn, ...added];
 }
 
 /** One group from Cloudflare's aiGatewayRequestsAdaptiveGroups. */

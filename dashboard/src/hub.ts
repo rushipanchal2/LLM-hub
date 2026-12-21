@@ -1,48 +1,89 @@
-// Using the hub through the dashboard: an OpenAI-style API for personal keys (/v1), and the shared call path the
-// Playground page uses too. Every call checks the user's daily allowance, goes to the gateway with the server's
-// token, and is counted against the user in D1.
+// Using the hub: the OpenAI-style API for personal and app keys (/v1), and the shared call path the Playground and
+// Setup pages use too. Every call checks the person's daily limit (and the app's), goes to the gateway with the
+// server's token, is counted in D1 and written to the call log (no prompt or answer text), and leaves one line in
+// the Worker's logs for Cloudflare's own log search.
 
 import type { Env, Fetch } from "./env.ts";
-import { ROUTES } from "./env.ts";
-import type { User } from "./db.ts";
-import { recordUsage, usageToday, userForKey } from "./db.ts";
+import type { App, Route, User } from "./db.ts";
+import { appUsageToday, listRoutes, logRefused, ownerOfKey, recordCall, usageToday } from "./db.ts";
 import { callGateway } from "./cloudflare.ts";
 
 const MAX_BODY_BYTES = 512 * 1024;
 
-export function modelsFor(env: Env, user: User): string[] {
-  return Object.entries(ROUTES)
-    .filter(([, r]) => !r.private || (user.private_access === 1 && Boolean(env.HUB_PRIVATE_TOKEN)))
-    .map(([name]) => name);
+/** Routes this person (and app, if any) may call: enabled, private ones only with private access and a private token,
+ * and for an app limited to some models, only those. */
+export function modelsFor(env: Env, routes: Route[], user: User, app: App | null = null): string[] {
+  const appModels = app?.models ? app.models.split(",").filter(Boolean) : null;
+  return routes
+    .filter((r) => r.enabled === 1)
+    .filter((r) => !r.private || (user.private_access === 1 && Boolean(env.HUB_PRIVATE_TOKEN)))
+    .filter((r) => !appModels || appModels.includes(r.name))
+    .map((r) => r.name);
 }
 
+export type Caller = { user: User; app: App | null; keyId: string | null; source: "api" | "playground" | "selfcheck" };
 export type HubResult = { status: number; body: unknown; stream?: ReadableStream | null; headers?: Headers };
 
-export async function chatForUser(env: Env, doFetch: Fetch, user: User, body: Record<string, unknown>, tags: string): Promise<HubResult> {
+function logLine(fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ evt: "hub.call", ...fields }));
+}
+
+export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Record<string, unknown>, routes?: Route[]): Promise<HubResult> {
+  const { user, app, keyId, source } = caller;
   const model = String(body.model ?? "").replace(/^dynamic\//, "");
-  if (!modelsFor(env, user).includes(model)) {
-    return apiError(403, "model_not_allowed", `Model "${model}" isn't open to you. Ask for one of: ${modelsFor(env, user).join(", ")}.`);
+  const all = routes ?? (await listRoutes(env.DB));
+  const allowed = modelsFor(env, all, user, app);
+  const base = { email: user.email, app_id: app?.id ?? null, key_id: keyId, source, model: model.slice(0, 60) };
+  const refuse = async (status: number, type: string, message: string): Promise<HubResult> => {
+    await logRefused(env.DB, { ...base, status, error: type });
+    logLine({ user: user.email, app: app?.id ?? null, model, status, error: type });
+    return apiError(status, type, message);
+  };
+
+  if (!allowed.includes(model)) {
+    return refuse(403, "model_not_allowed", `Model "${model}" isn't open to ${app ? "this app" : "you"}. Ask for one of: ${allowed.join(", ") || "none"}.`);
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) return apiError(400, "bad_request", "messages must be a non-empty list.");
 
   const used = await usageToday(env.DB, user.email);
   if (used.requests >= user.daily_requests) {
-    return apiError(429, "daily_limit", `You've used your ${user.daily_requests} calls for today (UTC). It starts again at 00:00 UTC.`);
+    return refuse(429, "daily_limit", `You've used your ${user.daily_requests} calls for today (UTC). It starts again at 00:00 UTC.`);
+  }
+  if (app) {
+    const appUsed = await appUsageToday(env.DB, app.id);
+    if (appUsed.requests >= app.daily_requests) {
+      return refuse(429, "app_daily_limit", `The app "${app.name}" has used its ${app.daily_requests} calls for today (UTC). It starts again at 00:00 UTC.`);
+    }
   }
 
+  const route = all.find((r) => r.name === model)!;
   const stream = body.stream === true;
+  const started = Date.now();
+  const record = async (status: number, servedBy: string | null, tin: number, tout: number, error: string | null) => {
+    const ms = Math.max(1, Date.now() - started);
+    await recordCall(env.DB, { ...base, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error, stream });
+    logLine({ user: user.email, app: app?.id ?? null, model, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error });
+  };
+
   let res: Response | null;
   try {
-    res = await callGateway(env, doFetch, { model, body, email: user.email, tags });
-  } catch (e) {
-    await recordUsage(env.DB, user.email, { tokens_in: 0, tokens_out: 0, error: true });
+    res = await callGateway(env, doFetch, {
+      model,
+      private: route.private === 1,
+      body,
+      email: user.email,
+      app: app?.id ?? null,
+      tags: `dashboard-${source}`,
+    });
+  } catch {
+    await record(502, null, 0, 0, "gateway_unreachable");
     return apiError(502, "gateway_unreachable", "The hub's gateway didn't answer. Try again shortly.");
   }
-  if (!res) return apiError(403, "model_not_allowed", `Model "${model}" isn't set up on this dashboard.`);
+  if (!res) return refuse(503, "not_configured", `The hub has no gateway token for "${model}" yet.`);
 
   if (stream && res.ok) {
-    // Tokens in a stream aren't counted here; the call is.
-    await recordUsage(env.DB, user.email, { tokens_in: 0, tokens_out: 0, error: false });
+    // A stream's tokens aren't counted here; the call and the time to the first byte are.
+    await record(res.status, null, 0, 0, null);
     return { status: res.status, body: null, stream: res.body, headers: res.headers };
   }
 
@@ -53,11 +94,14 @@ export async function chatForUser(env: Env, doFetch: Fetch, user: User, body: Re
   } catch {
     parsed = { error: { type: "gateway_error", message: text.slice(0, 300) } };
   }
-  await recordUsage(env.DB, user.email, {
-    tokens_in: Number(parsed?.usage?.prompt_tokens ?? 0) || 0,
-    tokens_out: Number(parsed?.usage?.completion_tokens ?? 0) || 0,
-    error: !res.ok,
-  });
+  const errorType = res.ok ? null : String(parsed?.error?.type ?? parsed?.error?.code ?? `http_${res.status}`).slice(0, 40);
+  await record(
+    res.status,
+    typeof parsed?.model === "string" ? parsed.model.slice(0, 80) : null,
+    Number(parsed?.usage?.prompt_tokens ?? 0) || 0,
+    Number(parsed?.usage?.completion_tokens ?? 0) || 0,
+    errorType,
+  );
   return { status: res.status, body: parsed };
 }
 
@@ -65,21 +109,44 @@ function apiError(status: number, type: string, message: string): HubResult {
   return { status, body: { error: { type, message } } };
 }
 
-function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
-/** /v1/models and /v1/chat/completions, for apps and scripts with a personal key (Authorization: Bearer hubk_...). */
-export async function handleApi(env: Env, doFetch: Fetch, request: Request, url: URL): Promise<Response> {
+/** The /v1 API for apps and scripts: Authorization: Bearer hubk_... (a personal or an app key). No CORS headers on
+ * purpose: keys belong on servers, not in web pages, so browsers on other sites can't call it. */
+export async function handleApi(env: Env, doFetch: Fetch, request: Request, url: URL, path: string): Promise<Response> {
+  if (path === "/v1/health" && request.method === "GET") {
+    return json(200, { ok: true, service: "llm-hub", gateway_token: Boolean(env.HUB_TOKEN), time: new Date().toISOString() });
+  }
+
   const auth = request.headers.get("authorization") ?? "";
   const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-  const user = key ? await userForKey(env.DB, key) : null;
-  if (!user) return json(401, { error: { type: "unauthorized", message: "Send a live dashboard key as Authorization: Bearer hubk_..." } });
+  const owner = key ? await ownerOfKey(env.DB, key) : null;
+  if (!owner) return json(401, { error: { type: "unauthorized", message: "Send a live hub key as Authorization: Bearer hubk_..." } });
+  const routes = await listRoutes(env.DB);
 
-  if (url.pathname === "/v1/models" && request.method === "GET") {
-    return json(200, { object: "list", data: modelsFor(env, user).map((id) => ({ id, object: "model", owned_by: "llm-hub" })) });
+  if (path === "/v1/models" && request.method === "GET") {
+    const open = modelsFor(env, routes, owner.user, owner.app);
+    return json(200, {
+      object: "list",
+      data: open.map((id) => ({ id, object: "model", owned_by: "llm-hub", description: routes.find((r) => r.name === id)?.label ?? "" })),
+    });
   }
-  if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
+  if (path === "/v1/usage" && request.method === "GET") {
+    const mine = await usageToday(env.DB, owner.user.email);
+    const out: Record<string, unknown> = {
+      day: new Date().toISOString().slice(0, 10),
+      resets_at: "00:00 UTC",
+      person: { email: owner.user.email, used: mine.requests, limit: owner.user.daily_requests, left: Math.max(0, owner.user.daily_requests - mine.requests) },
+    };
+    if (owner.app) {
+      const a = await appUsageToday(env.DB, owner.app.id);
+      out.app = { id: owner.app.id, name: owner.app.name, used: a.requests, limit: owner.app.daily_requests, left: Math.max(0, owner.app.daily_requests - a.requests) };
+    }
+    return json(200, out);
+  }
+  if (path === "/v1/chat/completions" && request.method === "POST") {
     const length = Number(request.headers.get("content-length") ?? 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: { type: "too_large", message: "Request body is over 512 KB." } });
     const raw = await request.text();
@@ -90,7 +157,7 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     } catch {
       return json(400, { error: { type: "bad_request", message: "Body must be JSON." } });
     }
-    const result = await chatForUser(env, doFetch, user, body, "dashboard-key");
+    const result = await chat(env, doFetch, { user: owner.user, app: owner.app, keyId: owner.keyId, source: "api" }, body, routes);
     if (result.stream) {
       return new Response(result.stream, {
         status: result.status,
@@ -99,5 +166,7 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     }
     return json(result.status, result.body);
   }
-  return json(404, { error: { type: "not_found", message: "This dashboard serves GET /v1/models and POST /v1/chat/completions." } });
+  return json(404, {
+    error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health and POST /v1/chat/completions." },
+  });
 }
