@@ -52,7 +52,10 @@ script).
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 
 Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in
-[docs/operations.md](docs/operations.md)), Langfuse traces, GitHub Models and a local Ollama model for `hub-private`.
+[docs/operations.md](docs/operations.md)), Langfuse traces and a local Ollama model for `hub-private` (GitHub Models was retired on 2026-07-30).
+
+**More capacity and visibility (plan, 2026-12-22):** Kaggle GPUs can't serve the hub under Kaggle's terms; Workers AI
+and dashboard health checks come first. Details: [docs/capacity-and-visibility.md](docs/capacity-and-visibility.md).
 
 ## Layout
 

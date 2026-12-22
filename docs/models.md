@@ -26,7 +26,8 @@ Free-tier limits and model ids change often. The limits above come from OpenRout
 April 2026); Gemini's free limits vary by model. The live smoke test after each deploy calls every name, so a retired
 model id shows up as a failed deploy check: change the id here and redeploy.
 
-Not in phase 1: GitHub Models (LinkAgent uses it today; added in phase 4) and a local Ollama model for `hub-private`.
+Not in phase 1: a local Ollama model for `hub-private`. GitHub Models was retired on 2026-07-30, so it is no longer
+an option. Adding capacity (Workers AI first; Kaggle ruled out): [capacity-and-visibility.md](capacity-and-visibility.md).
 
 ## Costs
 
