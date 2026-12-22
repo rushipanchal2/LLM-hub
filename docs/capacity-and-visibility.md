@@ -1,7 +1,12 @@
 # More capacity and better visibility: plan (2026-12-22)
 
-Status: **plan only, nothing built or signed up for.** Each step below waits for Rishi's yes. Everything stays on free
-plans, private and non-commercial, as the rest of the hub.
+Status (2026-12-22): Rishi said "Build both". **Built:** Workers AI as the third step of `hub-fast` and `hub-json`, the
+corrected Groq limit row, and the provider health section with warnings on the dashboard's Overview. Nothing was
+signed up for and no key was added. Still Rishi's: `CF_ANALYTICS_TOKEN`. Everything stays on free plans, private and
+non-commercial, as the rest of the hub.
+
+Kaggle stays out even for personal projects: the acceptable use policy's ban on "server farming" and "activity
+unrelated to ML data science" applies whoever the calls are for. A notebook Rishi runs by hand to test models is fine.
 
 ## Short answer
 
@@ -54,11 +59,13 @@ Figures from the providers' pages unless marked; "per call" assumes about 500 to
 
 ### Recommended order
 
-1. **Workers AI as a new step in `hub-fast` and `hub-json`**, after Groq and Cerebras and before Gemini. No sign-up.
+1. **(Built 2026-12-22) Workers AI as a new step in `hub-fast` and `hub-json`**, after Groq and Cerebras and before Gemini,
+   with `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (about 12.5 neurons a call; `@cf/google/gemma-4-26b-a4b-it` spent its
+   whole answer on hidden reasoning in a test and returned nothing, so it was left out). No sign-up.
    Needs: a provider line in `cloudflare.yaml`, a step in each dynamic route (via `scripts/cloudflare_gateway.py
    apply`), and a limit row for Workers AI on the dashboard (10,000 neurons a day). Keep it out of `hub-private` until
    Cloudflare's data terms for Workers AI are read and written down here.
-2. **Correct the Groq limit row** in `dashboard/src/limits.ts` to `openai/gpt-oss-120b` with Groq's current free
+2. **(Built) Correct the Groq limit row** in `dashboard/src/limits.ts` to `openai/gpt-oss-120b` with Groq's current free
    figures.
 3. **Ask AI Academy to use the cache** on repeat jobs (a one-line change there; the academy's own thread).
 4. Only if the Activity page shows Workers AI running out too: Mistral (non-private jobs only), then OpenRouter.
@@ -84,7 +91,7 @@ Cloudflare analytics.
 ### Recommended order
 
 1. Rishi adds `CF_ANALYTICS_TOKEN` (steps in [dashboard.md](dashboard.md#3-make-two-cloudflare-tokens-and-add-the-secrets)).
-2. Provider health strip, fallback rate and early-warning banner (one PR, no new secrets, no new D1 tables).
+2. (Built) Provider health section, backup ("fallback") counts and warning banners: no new secrets, no new D1 tables.
 3. Workers AI neurons and live limit headers, together with the Workers AI step above.
 
 ## Steps waiting on Rishi

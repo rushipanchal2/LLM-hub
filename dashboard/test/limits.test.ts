@@ -25,9 +25,9 @@ test("countByModel leaves out the routes' own steps", () => {
 test("limitRows works out what's left and the used share; unknown limits stay unknown", () => {
   const rows = limitRows(
     withOverrides(DEFAULT_LIMITS, [
-      { provider: "groq", model: "llama-3.3-70b-versatile", rpm: 30, rpd: 1000, tpm: null, tpd: null, note: null, updated_by: "a", updated_at: "t" },
+      { provider: "groq", model: "openai/gpt-oss-120b", rpm: 30, rpd: 1000, tpm: null, tpd: null, note: null, updated_by: "a", updated_at: "t" },
     ]),
-    new Map([["groq|llama-3.3-70b-versatile", { requests: 950, tokens: 10, errors: 0 }]]),
+    new Map([["groq|openai/gpt-oss-120b", { requests: 950, tokens: 10, errors: 0 }]]),
     new Map(),
   );
   const groq = rows.find((r) => r.provider === "groq")!;
