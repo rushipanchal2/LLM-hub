@@ -113,6 +113,10 @@ Migration `0004_request_job.sql`. Live since 2026-12-21 21:19 UTC (migration app
 
 ## Provider health (added 2026-12-22)
 
+Live since 2026-12-22 16:27 UTC (Worker uploaded from this branch with every binding inherited; cron kept; no
+migration needed). The Workers AI route steps went live on the gateway at 16:2x UTC (new versions of hub-fast, hub-json
+and hub-long; the previous versions stay listed under each route's Versions in Cloudflare for a rollback).
+
 The Overview has a **Provider health, last 24 hours** section and red banners when something needs a look:
 
 - **Per provider:** calls it answered, in the last hour too, average and slowest-5% time, and its last answer. The
