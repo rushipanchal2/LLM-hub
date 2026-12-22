@@ -12,7 +12,7 @@ On Cloudflare's AI Gateway (the hub today), pass gateway= and use the gateway's 
 
     hub = HubClient(os.environ["HUB_URL"], os.environ["HUB_KEY"], gateway=os.environ["HUB_GATEWAY"], app_tags=["academy"])
 
-HUB_URL is https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1, HUB_GATEWAY is llm-hub (or
+HUB_URL is https://gateway.ai.cloudflare.com/v1/<account id>/<gateway>/compat, HUB_GATEWAY is llm-hub (or
 llm-hub-private), HUB_KEY is the app's Cloudflare token. Model names stay hub-fast, hub-json, ...; the client calls
 them as the gateway's routes (dynamic/hub-fast), sends tags as metadata, asks Cloudflare not to keep prompt text, and
 turns cache=True into Cloudflare's cache header.

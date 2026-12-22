@@ -80,7 +80,7 @@ Open each gateway's **Settings** and use **Create token for this gateway**, once
 Put each token straight into its app's own secrets, with the hub's address and gateway:
 
 ```
-HUB_URL=https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1
+HUB_URL=https://gateway.ai.cloudflare.com/v1/<account id>/llm-hub/compat   # llm-hub-private for LinkAgent
 HUB_GATEWAY=llm-hub            # or llm-hub-private for LinkAgent
 HUB_KEY=<that app's token>
 ```

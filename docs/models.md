@@ -16,7 +16,7 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 
 | Provider | Models used | Free-tier limit set as `rpm` | Source |
 |---|---|---|---|
-| Groq | `llama-3.3-70b-versatile` | 30 | [Groq models](https://console.groq.com/docs/models) |
+| Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 30 | [Groq models](https://console.groq.com/docs/models) |
 | Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) |
 | Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
