@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateNeurons, providerOf, summarize, type HealthRow } from "../src/health.ts";
+import { estimateNebiusUsd, estimateNeurons, providerOf, summarize, type HealthRow } from "../src/health.ts";
 import { answeredBy } from "../src/hub.ts";
 import type { LimitRow } from "../src/limits.ts";
 
@@ -60,4 +60,16 @@ test("summarize warns on failures, backups, limits nearly used and Workers AI ne
   assert.match(w, /hub-json: \d+% of answered calls came from a backup provider, not groq/);
   assert.match(w, /groq openai\/gpt-oss-120b has used 90%/);
   assert.match(w, /Workers AI has used about \d+% of today's 10,000 free neurons/);
+});
+
+test("Nebius: known provider, priced per token, and a warning when a day's credit use runs high", () => {
+  assert.equal(providerOf("custom-nebius/openai/gpt-oss-120b"), "custom-nebius");
+  assert.equal(estimateNebiusUsd("openai/gpt-oss-120b", 1_000_000, 1_000_000), 0.75);
+  assert.equal(estimateNebiusUsd("unknown/model", 1_000_000, 1_000_000), 0);
+  const one = summarize([row({ served_by: "custom-nebius/openai/gpt-oss-120b", tokens_in: 1000, tokens_out: 500 })], now, null);
+  assert.equal(one.nebiusUsdToday, 0.00045);
+  assert.deepEqual(one.warnings, []);
+  assert.deepEqual(one.providers.map((p) => p.provider), ["custom-nebius"]);
+  const many = Array.from({ length: 1200 }, () => row({ served_by: "custom-nebius/openai/gpt-oss-120b", tokens_in: 1000, tokens_out: 500 }));
+  assert.match(summarize(many, now, null).warnings.join("\n"), /Nebius has used about \$0\.54 of its \$25 credit today/);
 });

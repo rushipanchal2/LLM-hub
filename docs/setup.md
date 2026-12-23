@@ -37,6 +37,7 @@ Free accounts, signed up with sagebold99. Keep each key in a password manager un
 | Groq | https://console.groq.com/keys |
 | Cerebras | https://cloud.cerebras.ai |
 | Google Gemini (AI Studio) | https://aistudio.google.com/apikey |
+| Nebius Token Factory (on promo credit, not free) | https://tokenfactory.nebius.com (steps in "Nebius" below) |
 
 Use your own keys only: Groq, Gemini and Cerebras terms don't allow pooling other people's free keys. Each app gets
 its own Cloudflare token instead (step 6).
@@ -67,6 +68,26 @@ Secrets Store first, accept its default.
 
 - `llm-hub`: Groq, Cerebras, Google AI Studio.
 - `llm-hub-private`: Groq and Cerebras only. Leave Google out: its free tier may use inputs to improve its models.
+- Nebius goes on `llm-hub` only (see "Nebius" below).
+
+### Nebius (added 2026-12-23)
+
+Nebius is tried last on every shared route and is paid from a promo credit, then your card (docs/models.md, "Nebius").
+
+1. Sign in at https://tokenfactory.nebius.com with the sagebold99 Google account. Nebius asks for a billing account
+   with a bank card before you can finish; it charges the card only when the balance goes below zero.
+2. Add the promo credit: click your **balance** in the menu, then **Top up > With promo code**, type the **Token
+   Factory** code (not the AI Cloud one) and click **Top up**. **Transactions** shows the $25. Do it before the code's
+   expiry date.
+3. Optional, to protect the card: set a low billing threshold or notifications on the **Billing** page.
+4. Make an API key: **API keys > Create API key**, name it `llm-hub`, **Create**. Nebius shows it once, so copy it
+   straight into your password manager; don't send it to anyone.
+5. Done 2026-12-23: the custom provider **Nebius Token Factory** is on the account and is the last step of
+   `hub-fast`, `hub-json` and `hub-long` on `llm-hub` (`scripts/cloudflare_gateway.py apply` does the same).
+6. In Cloudflare: **AI > AI Gateway > llm-hub > Provider Keys > Add**, pick **Nebius Token Factory**, alias `default`,
+   paste the key and save. Optionally give the key a rate limit (for example 30 a minute) so a runaway app can't burn
+   the credit.
+7. Check it: `python3 tests/cloudflare_smoke.py llm-hub --each` should show `ok custom-nebius/openai/gpt-oss-120b`.
 
 ## 6. Make one token per app
 

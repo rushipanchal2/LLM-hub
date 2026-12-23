@@ -17,6 +17,7 @@ Free accounts. Keep each key somewhere private until step 4.
 | Cerebras | https://cloud.cerebras.ai | `llm-hub-cerebras-api-key` |
 | Google Gemini | https://aistudio.google.com/apikey | `llm-hub-gemini-api-key` |
 | OpenRouter | https://openrouter.ai/keys | `llm-hub-openrouter-api-key` |
+| Nebius Token Factory (optional, promo credit then paid) | https://tokenfactory.nebius.com | `llm-hub-nebius-api-key` |
 | Anthropic (optional, paid) | https://console.anthropic.com | `llm-hub-anthropic-api-key` |
 
 ## 2. Create the database

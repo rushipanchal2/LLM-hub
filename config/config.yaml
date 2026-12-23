@@ -6,7 +6,8 @@
 #   - Every free-tier deployment sets input/output cost to 0, so spend shows real money only.
 #   - hub-private only reaches providers that say they don't keep API inputs (Groq, Cerebras),
 #     and never falls back to another group.
-#   - hub-premium is the only group with a paid model.
+#   - hub-premium is the only group with a paid model. Nebius runs on promo credit: it stays the last deployment of
+#     its group (and last in every Cloudflare route) so free tiers answer first, and never serves hub-private.
 #   - rpm on each deployment is the provider's free-tier limit, so the router spreads calls under it.
 # Free-tier limits and model ids change: re-check them when a smoke test or a 404 says so.
 
@@ -47,6 +48,14 @@ model_list:
       rpm: 20
       input_cost_per_token: 0
       output_cost_per_token: 0
+  - model_name: hub-fast
+    litellm_params:
+      model: nebius/openai/gpt-oss-120b     # Nebius Token Factory, on promo credit: last, after every free tier
+      api_key: os.environ/NEBIUS_API_KEY
+      api_base: https://api.tokenfactory.nebius.com/v1
+      rpm: 5                                # low weight, so the self-hosted router picks it rarely
+      input_cost_per_token: 0               # paid from the $25 promo credit, not the hub's budget; real price
+      output_cost_per_token: 0              # $0.15 in / $0.60 out per 1M tokens (docs/models.md)
 
   # ---- hub-json: must answer with one JSON object (response_format json_object) ---------------
   # OpenRouter's free models are left out: JSON mode depends on whichever host serves them.
@@ -78,6 +87,14 @@ model_list:
       rpm: 10
       input_cost_per_token: 0
       output_cost_per_token: 0
+  - model_name: hub-json
+    litellm_params:
+      model: nebius/openai/gpt-oss-120b     # Nebius Token Factory, on promo credit: last, after every free tier
+      api_key: os.environ/NEBIUS_API_KEY
+      api_base: https://api.tokenfactory.nebius.com/v1
+      rpm: 5                                # low weight, so the self-hosted router picks it rarely
+      input_cost_per_token: 0               # paid from the $25 promo credit, not the hub's budget; real price
+      output_cost_per_token: 0              # $0.15 in / $0.60 out per 1M tokens (docs/models.md)
 
   # ---- hub-long: course drafts, long context ----------------------------------------------------
   - model_name: hub-long

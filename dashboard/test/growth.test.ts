@@ -270,3 +270,17 @@ test("an app can name each call's job and ask for the answer cache; private rout
   assert.match(page, /By job/);
   assert.match(page, /tutor-answer/);
 });
+
+test("Activity prices Nebius calls (the one provider on credit) and the Overview shows today's Nebius spend", async () => {
+  const { env, ana } = await setup();
+  const now = new Date().toISOString();
+  const insert = env.DB.raw.prepare(
+    "INSERT INTO request_log (at, email, source, model, served_by, status, ms, tokens_in, tokens_out) VALUES (?, 'ana@gmail.com', 'api', 'hub-fast', ?, 200, 400, ?, ?)",
+  );
+  insert.run(now, "groq/openai/gpt-oss-120b", 1_000_000, 1_000_000);
+  insert.run(now, "custom-nebius/openai/gpt-oss-120b", 1_000_000, 1_000_000);
+  const page = await (await handle(req("/activity", { cookie: ana }), env, fetch)).text();
+  assert.match(page, /<b>\$0\.75<\/b><span>cost: Nebius credit used/);
+  const overview = await (await handle(req("/", { cookie: ana }), env, fakeFetch().impl)).text();
+  assert.match(overview, /Nebius today:<\/b> about \$0\.75 of the \$25 credit/);
+});

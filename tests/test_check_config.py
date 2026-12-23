@@ -38,6 +38,20 @@ class CheckConfigTest(unittest.TestCase):
             "input_cost_per_token": 0, "output_cost_per_token": 0}})
         self.assertTrue(any("no-retention" in e for e in self.errors(c)))
 
+    def test_credit_provider_must_be_last_of_its_group(self):
+        c = copy.deepcopy(self.config)
+        fast = [i for i, d in enumerate(c["model_list"]) if d["model_name"] == "hub-fast"]
+        neb = next(i for i in fast if c["model_list"][i]["litellm_params"]["model"].startswith("nebius/"))
+        c["model_list"].insert(fast[0], c["model_list"].pop(neb))   # Nebius first: would spend credit before free tiers
+        self.assertTrue(any("credit-paid provider" in e for e in self.errors(c)))
+
+    def test_private_group_rejects_nebius(self):
+        c = copy.deepcopy(self.config)
+        c["model_list"].append({"model_name": "hub-private", "litellm_params": {
+            "model": "nebius/openai/gpt-oss-120b", "api_key": "os.environ/NEBIUS_API_KEY",
+            "input_cost_per_token": 0, "output_cost_per_token": 0}})
+        self.assertTrue(any("no-retention" in e for e in self.errors(c)))
+
     def test_private_group_never_falls_back(self):
         c = copy.deepcopy(self.config)
         c["router_settings"]["fallbacks"].append({"hub-private": ["hub-fast"]})
