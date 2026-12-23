@@ -15,7 +15,7 @@ https://llm-hub-dashboard.sagebold99.workers.dev (sign-in works; usage numbers w
 [docs/dashboard.md](docs/dashboard.md).
 
 ```
-apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Gemini (free tiers, your keys)
+apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Workers AI · Gemini (free tiers)
                                              llm-hub-private ──▶ Groq · Cerebras only
 ```
 
@@ -26,8 +26,8 @@ fit it. The rest of this README describes that self-hosted hub; the model names 
 
 | Model name | For | Goes to |
 |---|---|---|
-| `hub-fast` | short summaries, scoring | Groq, Cerebras, Gemini Flash-Lite, OpenRouter free; then `hub-long` |
-| `hub-json` | answers that must be one JSON object | Groq, Cerebras, Gemini Flash-Lite; then `hub-long` |
+| `hub-fast` | short summaries, scoring | Groq, Cerebras, Workers AI, Gemini Flash-Lite, OpenRouter free; then `hub-long` |
+| `hub-json` | answers that must be one JSON object | Groq, Cerebras, Workers AI, Gemini Flash-Lite; then `hub-long` |
 | `hub-long` | course drafts, long context | Gemini Flash; then `hub-fast` |
 | `hub-private` | resumes, personal data | Groq, Cerebras only (no fallback) |
 | `hub-premium` | hard reasoning | Claude (paid); no app has it yet |
@@ -52,7 +52,10 @@ script).
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 
 Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in
-[docs/operations.md](docs/operations.md)), Langfuse traces, GitHub Models and a local Ollama model for `hub-private`.
+[docs/operations.md](docs/operations.md)), Langfuse traces and a local Ollama model for `hub-private` (GitHub Models was retired on 2026-07-30).
+
+**More capacity and visibility (2026-12-22):** Workers AI added to `hub-fast` and `hub-json`, and a provider health
+section on the dashboard. Kaggle GPUs can't serve the hub under Kaggle's terms. Details: [docs/capacity-and-visibility.md](docs/capacity-and-visibility.md).
 
 ## Layout
 

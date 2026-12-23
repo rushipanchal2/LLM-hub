@@ -111,6 +111,27 @@ Migration `0004_request_job.sql`. Live since 2026-12-21 21:19 UTC (migration app
   key's calls, its daily limit (429 `app_daily_limit`), its model list (403), `/v1/usage`, `/v1/health`, the
   Activity numbers, adding a model and a provider, and the live checks.
 
+## Provider health (added 2026-12-22)
+
+Live since 2026-12-22 16:27 UTC (Worker uploaded from this branch with every binding inherited; cron kept; no
+migration needed). The Workers AI route steps went live on the gateway at 16:2x UTC (new versions of hub-fast, hub-json
+and hub-long; the previous versions stay listed under each route's Versions in Cloudflare for a rollback).
+
+The Overview has a **Provider health, last 24 hours** section and red banners when something needs a look:
+
+- **Per provider:** calls it answered, in the last hour too, average and slowest-5% time, and its last answer. The
+  provider comes from the gateway's `cf-aig-provider` and `cf-aig-model` headers, saved in the call log as
+  `provider/model` (for example `groq/openai/gpt-oss-120b`).
+- **Per model name:** calls, calls no provider answered, and calls "from a backup" (answered by someone other than the
+  route's first provider, listed in `FIRST_PROVIDER` in `src/health.ts` and checked against the routes in CI).
+- **Workers AI today:** an estimate of neurons used out of the 10,000 free a day, worked out from tokens.
+- **Warnings:** a model name failing 20% or more of its last 15 minutes (5 calls or more); half or more of answers
+  coming from a backup; a provider at 80% of a daily limit (needs `CF_ANALYTICS_TOKEN`); Workers AI at 80% of its
+  neurons.
+
+All of it comes from the dashboard's own call log, so it covers calls made with hub keys and in the Playground. Apps
+calling the gateways directly show only in the Free limits table.
+
 ## What the free plan covers
 
 Workers Free: 100,000 requests a day, 10 ms of CPU per request (the dashboard waits on the network, which doesn't

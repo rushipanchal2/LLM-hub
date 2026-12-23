@@ -24,6 +24,7 @@ providers:
   groq: groq
   cerebras: cerebras
   gemini: google-ai-studio
+  cloudflare: workers-ai   # Workers AI on the same account: no key, 10,000 free neurons a day
   anthropic: anthropic
 
 model_timeout_ms: 60000   # per provider try; the route then moves to the next provider

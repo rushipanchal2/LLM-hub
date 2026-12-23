@@ -16,8 +16,9 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 
 | Provider | Models used | Free-tier limit set as `rpm` | Source |
 |---|---|---|---|
-| Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 30 | [Groq models](https://console.groq.com/docs/models) |
+| Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 10 (100 a day, 200K tokens a day; read 2026-12-22) | [Groq models](https://console.groq.com/docs/models) |
 | Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) |
+| Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 | Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
 | Anthropic | `claude-sonnet-5` | none (paid) | |
@@ -26,7 +27,8 @@ Free-tier limits and model ids change often. The limits above come from OpenRout
 April 2026); Gemini's free limits vary by model. The live smoke test after each deploy calls every name, so a retired
 model id shows up as a failed deploy check: change the id here and redeploy.
 
-Not in phase 1: GitHub Models (LinkAgent uses it today; added in phase 4) and a local Ollama model for `hub-private`.
+Not in phase 1: a local Ollama model for `hub-private`. GitHub Models was retired on 2026-07-30, so it is no longer
+an option. Adding capacity (Workers AI first; Kaggle ruled out): [capacity-and-visibility.md](capacity-and-visibility.md).
 
 ## Costs
 

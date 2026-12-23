@@ -4,6 +4,8 @@
 // paints) and /app.js (copy buttons, confirm prompts, theme toggle); both are same-origin, so the CSP stays strict.
 
 import type { ApiKey, AppRow, Activity, Group, Route, Usage, User } from "./db.ts";
+import type { Health } from "./health.ts";
+import { WORKERS_AI_DAILY_NEURONS } from "./health.ts";
 import type { LimitRow } from "./limits.ts";
 import { formatNumber as n, html, Safe } from "./util.ts";
 
@@ -326,8 +328,9 @@ export function overviewPage(opts: {
   models: string[];
   apps: number;
   setupGaps: string[];
+  health: Health;
 }): string {
-  const { user, rows, mine } = opts;
+  const { user, rows, mine, health } = opts;
   const left = Math.max(0, user.daily_requests - mine.requests);
   const share = user.daily_requests ? Math.min(1, mine.requests / user.daily_requests) : 1;
   return page(
@@ -336,6 +339,7 @@ export function overviewPage(opts: {
     "overview",
     html`${head("Overview", "Your calls today, your apps, and how much of each provider's free limit is left.")}
     ${opts.setupGaps.length && user.role === "admin" ? html`<div class="flash bad">Setup isn't finished: ${opts.setupGaps.join(", ")}. See <a href="/status">Setup</a>.</div>` : ""}
+    ${health.warnings.map((w) => html`<div class="flash bad">${w}</div>`)}
     <div class="grid">
       ${stat("gauge", n(left), `calls left today, of ${n(user.daily_requests)} · resets 5:30 AM IST`, meter(share))}
       ${stat("zap", n(opts.today.calls), `your calls today · ${n(opts.today.errors)} failed`)}
@@ -361,6 +365,7 @@ export function overviewPage(opts: {
       <a class="card link-card" href="/apps"><span class="icotile">${icon("apps")}</span><span><b>${opts.apps ? `Your apps (${opts.apps})` : "Register an app"}</b><span>Each app gets its own keys and daily limit.</span></span></a>
       <a class="card link-card" href="/connect"><span class="icotile">${icon("connect")}</span><span><b>Connect code</b><span>Base URL and ready snippets for Python, Node and curl.</span></span></a>
     </div>
+    ${healthSection(health)}
     <section>
       <h2>Free limits left</h2>
       <div class="card flush scroll"><table>
@@ -383,6 +388,42 @@ export function overviewPage(opts: {
       "?" means the provider doesn't publish that limit${user.role === "admin" ? html`: copy it from the provider's own numbers on <a href="/limits">Platforms</a>` : ""}.</p>
     </section>`,
   );
+}
+
+/** Provider health from the dashboard's own call log, last 24 hours. */
+function healthSection(h: Health): Safe {
+  const neuronShare = Math.min(1, h.neuronsToday / WORKERS_AI_DAILY_NEURONS);
+  return html`<section id="health">
+      <h2>Provider health, last 24 hours</h2>
+      <div class="grid2">
+        <div class="card flush scroll"><table>
+          <thead><tr><th>Provider</th><th class="r">Answered</th><th class="r">Last hour</th><th class="r">Average</th><th class="r">Slowest 5%</th><th>Last answer</th></tr></thead>
+          <tbody>${
+            h.providers.length
+              ? h.providers.map(
+                  (p) => html`<tr><td><b>${p.provider}</b></td><td class="r">${n(p.answered)}</td><td class="r">${n(p.lastHour)}</td>
+                    <td class="r">${ms(p.avgMs)}</td><td class="r">${ms(p.p95Ms)}</td><td class="small nowrap">${when(p.lastAnswer)}</td></tr>`,
+                )
+              : html`<tr><td colspan="6" class="muted">No calls through the dashboard in the last 24 hours.</td></tr>`
+          }</tbody>
+        </table></div>
+        <div class="card flush scroll"><table>
+          <thead><tr><th>Model name</th><th class="r">Calls</th><th class="r">Failed</th><th class="r">From a backup</th></tr></thead>
+          <tbody>${
+            h.routes.length
+              ? h.routes.map(
+                  (r) => html`<tr><td><code>${r.route}</code></td><td class="r">${n(r.calls)}</td>
+                    <td class="r"${r.failed ? html` style="color:var(--danger)"` : ""}>${n(r.failed)}</td><td class="r">${n(r.fellBack)}</td></tr>`,
+                )
+              : html`<tr><td colspan="4" class="muted">No calls yet.</td></tr>`
+          }</tbody>
+        </table>
+        <div style="padding:.75rem 1rem" class="small"><b>Workers AI today:</b> about ${n(Math.round(h.neuronsToday))} of ${n(WORKERS_AI_DAILY_NEURONS)} free neurons ${meter(neuronShare)}</div></div>
+      </div>
+      <p class="small muted">From this dashboard's own call log: calls made with hub keys and in the Playground. "From a backup" means a
+      provider other than the model name's first choice answered, usually because the first one was out of free limit or failing.
+      The Workers AI figure is worked out from tokens at Cloudflare's published rates, so it's an estimate.</p>
+    </section>`;
 }
 
 // ---------------------------------------------------------------- keys

@@ -32,6 +32,8 @@ import {
   usageHistory,
   usageToday,
 } from "./db.ts";
+import { healthRows } from "./db.ts";
+import { summarize } from "./health.ts";
 import { gatewayUsage } from "./cloudflare.ts";
 import { chat, handleApi, modelsFor } from "./hub.ts";
 import { DEFAULT_LIMITS, countByModel, limitRows, parseLimit, withOverrides } from "./limits.ts";
@@ -164,6 +166,7 @@ async function overview(env: Env, doFetch: Fetch, user: User, routes: Route[]): 
   const midnight = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
   const today = await activity(env.DB, { since: midnight, email: user.email });
   const apps = await listApps(env.DB, user.email);
+  const health = summarize(await healthRows(env.DB, new Date(Date.now() - 86_400_000).toISOString()), new Date(), usage.error ? null : rows);
   return htmlResponse(
     overviewPage({
       user,
@@ -176,6 +179,7 @@ async function overview(env: Env, doFetch: Fetch, user: User, routes: Route[]): 
       models: modelsFor(env, routes, user),
       apps: apps.length,
       setupGaps: setupGaps(env),
+      health,
     }),
   );
 }

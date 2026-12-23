@@ -106,7 +106,7 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
 
   if (stream && res.ok) {
     // A stream's tokens aren't counted here; the call and the time to the first byte are.
-    await record(res.status, null, 0, 0, null);
+    await record(res.status, answeredBy(res.headers), 0, 0, null);
     return { status: res.status, body: null, stream: res.body, headers: res.headers };
   }
 
@@ -120,12 +120,21 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
   const errorType = res.ok ? null : String(parsed?.error?.type ?? parsed?.error?.code ?? `http_${res.status}`).slice(0, 40);
   await record(
     res.status,
-    typeof parsed?.model === "string" ? parsed.model.slice(0, 80) : null,
+    res.ok ? answeredBy(res.headers, parsed) : null,
     Number(parsed?.usage?.prompt_tokens ?? 0) || 0,
     Number(parsed?.usage?.completion_tokens ?? 0) || 0,
     errorType,
   );
   return { status: res.status, body: parsed };
+}
+
+/** Which provider and model answered: the gateway names them in cf-aig-provider and cf-aig-model
+ * ("groq" + "openai/gpt-oss-120b" -> "groq/openai/gpt-oss-120b"). Falls back to the model in the answer. */
+export function answeredBy(headers: Headers, parsed?: any): string | null {
+  const provider = headers.get("cf-aig-provider");
+  const model = headers.get("cf-aig-model");
+  if (provider && model) return `${provider}/${model}`.slice(0, 80);
+  return typeof parsed?.model === "string" ? parsed.model.slice(0, 80) : null;
 }
 
 function apiError(status: number, type: string, message: string): HubResult {

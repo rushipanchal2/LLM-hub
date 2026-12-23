@@ -1,5 +1,6 @@
 // Everything the dashboard keeps in D1: users, personal hub keys, daily usage, edited provider limits, an audit log.
 
+import type { HealthRow } from "./health.ts";
 import { nowIso, randomToken, sha256Hex, utcDay } from "./util.ts";
 
 export type Role = "admin" | "member";
@@ -536,3 +537,12 @@ export async function activity(db: D1Database, f: ActivityFilter) {
 }
 
 export type Activity = Awaited<ReturnType<typeof activity>>;
+
+/** Every call since `since`, for the provider health strip (src/health.ts). Capped so a busy day can't slow the page. */
+export async function healthRows(db: D1Database, since: string): Promise<HealthRow[]> {
+  const { results } = await db
+    .prepare(`SELECT at, model, served_by, status, ms, tokens_in, tokens_out, error FROM request_log WHERE at >= ? ORDER BY id DESC LIMIT 5000`)
+    .bind(since)
+    .all<HealthRow>();
+  return results;
+}

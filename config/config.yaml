@@ -16,7 +16,7 @@ model_list:
     litellm_params:
       model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
-      rpm: 30
+      rpm: 10                           # Groq free plan: 10 rpm, 100 a day, 200K tokens a day
       input_cost_per_token: 0
       output_cost_per_token: 0
   - model_name: hub-fast
@@ -24,6 +24,13 @@ model_list:
       model: cerebras/gpt-oss-120b
       api_key: os.environ/CEREBRAS_API_KEY
       rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-fast
+    litellm_params:
+      model: cloudflare/@cf/meta/llama-3.1-8b-instruct-fp8-fast   # Workers AI: 10,000 free neurons a day
+      api_key: os.environ/CLOUDFLARE_API_KEY                      # self-hosted hub also needs CLOUDFLARE_ACCOUNT_ID
+      rpm: 20
       input_cost_per_token: 0
       output_cost_per_token: 0
   - model_name: hub-fast
@@ -47,7 +54,7 @@ model_list:
     litellm_params:
       model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
-      rpm: 30
+      rpm: 10                           # Groq free plan: 10 rpm, 100 a day, 200K tokens a day
       input_cost_per_token: 0
       output_cost_per_token: 0
   - model_name: hub-json
@@ -55,6 +62,13 @@ model_list:
       model: cerebras/gpt-oss-120b
       api_key: os.environ/CEREBRAS_API_KEY
       rpm: 30
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-json
+    litellm_params:
+      model: cloudflare/@cf/meta/llama-3.1-8b-instruct-fp8-fast   # Workers AI: 10,000 free neurons a day
+      api_key: os.environ/CLOUDFLARE_API_KEY                      # self-hosted hub also needs CLOUDFLARE_ACCOUNT_ID
+      rpm: 20
       input_cost_per_token: 0
       output_cost_per_token: 0
   - model_name: hub-json
@@ -81,7 +95,7 @@ model_list:
     litellm_params:
       model: groq/openai/gpt-oss-120b   # Llama 3.3 on Groq is enterprise-only since 16 Aug 2026
       api_key: os.environ/GROQ_API_KEY
-      rpm: 30
+      rpm: 10                           # Groq free plan: 10 rpm, 100 a day, 200K tokens a day
       input_cost_per_token: 0
       output_cost_per_token: 0
   - model_name: hub-private

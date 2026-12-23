@@ -48,6 +48,22 @@ class RoutesTest(unittest.TestCase):
             self.assertNotIn("openrouter", walk(elements), name)
             self.assertGreaterEqual(len(walk(elements)), 2, f"{name} needs a fallback")
 
+    def test_workers_ai_is_a_step_after_groq_and_cerebras_never_private(self):
+        r = self.want["llm-hub"]["routes"]
+        for name in ("hub-fast", "hub-json"):
+            order = walk(r[name])
+            self.assertEqual(order[:3], ["groq", "cerebras", "workers-ai"], name)
+            self.assertLess(order.index("workers-ai"), order.index("google-ai-studio"), name)
+        self.assertNotIn("workers-ai", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
+
+    def test_dashboard_knows_each_routes_first_provider(self):
+        import re
+        src = (ROOT / "dashboard" / "src" / "health.ts").read_text()
+        block = src[src.index("FIRST_PROVIDER"):src.index("};", src.index("FIRST_PROVIDER"))]
+        listed = dict(re.findall(r'"(hub-[a-z]+)": "([a-z-]+)"', block))
+        routes = {name: walk(el)[0] for g in self.want.values() for name, el in g["routes"].items()}
+        self.assertEqual(listed, routes)
+
     def test_no_paid_model_in_any_route(self):
         for g in self.want.values():
             for elements in g["routes"].values():
