@@ -106,6 +106,12 @@ Add deployments under the right model names in `config/config.yaml`, with `api_k
 `.github/workflows/deploy.yml`. For `hub-private`, first check the provider's own data-retention page and add it to
 `PRIVATE_PROVIDERS` in `tests/check_config.py` with the source in models.md.
 
+On Cloudflare, a provider that AI Gateway doesn't list itself (Nebius was the first) goes under `custom_providers` in
+`cloudflare.yaml`, with its prefix mapped to `custom-<slug>` under `providers`; `apply` makes it. A provider paid from
+a credit gets `credit: true` there, is put last in each route, and keeps both costs 0 in `config.yaml` with its real
+price in models.md. Add its limit row to `dashboard/src/limits.ts` and its name to `KNOWN_PROVIDERS` in
+`dashboard/src/health.ts`.
+
 ## Read usage
 
 Every Monday at 09:00 India time the **Usage report** workflow writes a report on its run page: calls, tokens, cost,
@@ -152,6 +158,10 @@ Schema migrations run when the hub starts; a failed migration stops the new revi
 keeps the previous one.
 
 ## Costs to watch
+
+Nebius: the one provider on the Cloudflare routes that costs money ($25 promo credit, then the card on its billing
+account). The dashboard estimates today's spend under Provider health and on Activity's cost tile; Nebius's Billing
+page has the real balance.
 
 Cloud Run's free tier (180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests a month) is shared across
 the billing account with the academy. The hub is billed only while it answers. The project's budget alert covers it.

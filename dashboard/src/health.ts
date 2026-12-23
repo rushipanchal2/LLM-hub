@@ -27,7 +27,7 @@ export const FIRST_PROVIDER: Record<string, string> = {
   "hub-private": "groq",
 };
 
-const KNOWN_PROVIDERS = ["groq", "cerebras", "workers-ai", "google-ai-studio", "openrouter", "anthropic"];
+const KNOWN_PROVIDERS = ["groq", "cerebras", "workers-ai", "google-ai-studio", "custom-nebius", "openrouter", "anthropic"];
 
 /** "groq/openai/gpt-oss-120b" -> "groq". Rows logged before the gateway headers were read hold only the model
  * ("openai/gpt-oss-120b"), so their provider is unknown. */
@@ -44,6 +44,21 @@ export const NEURONS_PER_M: Record<string, { in: number; out: number }> = {
   "@cf/openai/gpt-oss-120b": { in: 31818, out: 68182 },
 };
 export const WORKERS_AI_DAILY_NEURONS = 10_000;
+
+/** Nebius Token Factory prices in US dollars per million tokens (nebius.com/models, read 2026-12-23). Nebius is the
+ * one provider behind the hub that costs money: it runs on a $25 promo credit, then on the card. */
+export const NEBIUS_USD_PER_M: Record<string, { in: number; out: number }> = {
+  "openai/gpt-oss-120b": { in: 0.15, out: 0.6 },
+};
+export const NEBIUS_CREDIT_USD = 25;
+/** A day that spends more than this would use up the promo credit in under two months. */
+export const NEBIUS_DAILY_WARN_USD = 0.5;
+
+export function estimateNebiusUsd(model: string, tokensIn: number, tokensOut: number): number {
+  const rate = NEBIUS_USD_PER_M[model];
+  if (!rate) return 0;
+  return (tokensIn * rate.in + tokensOut * rate.out) / 1_000_000;
+}
 
 export function estimateNeurons(model: string, tokensIn: number, tokensOut: number): number {
   const rate = NEURONS_PER_M[model];
@@ -73,6 +88,7 @@ export type Health = {
   providers: ProviderHealth[];
   routes: RouteHealth[];
   neuronsToday: number; // estimated from tokens, Workers AI calls made through this dashboard since 00:00 UTC
+  nebiusUsdToday: number; // estimated dollars of Nebius credit used by calls through this dashboard since 00:00 UTC
   warnings: string[];
 };
 
@@ -96,6 +112,7 @@ export function summarize(rows: HealthRow[], now: Date, limits: LimitRow[] | nul
 
   const byProvider = new Map<string, HealthRow[]>();
   let neuronsToday = 0;
+  let nebiusUsdToday = 0;
   for (const r of reached) {
     if (r.status >= 400) continue;
     const p = providerOf(r.served_by);
@@ -103,6 +120,9 @@ export function summarize(rows: HealthRow[], now: Date, limits: LimitRow[] | nul
     byProvider.set(p, [...(byProvider.get(p) ?? []), r]);
     if (p === "workers-ai" && r.at >= midnight) {
       neuronsToday += estimateNeurons(r.served_by!.slice("workers-ai/".length), r.tokens_in, r.tokens_out);
+    }
+    if (p === "custom-nebius" && r.at >= midnight) {
+      nebiusUsdToday += estimateNebiusUsd(r.served_by!.slice("custom-nebius/".length), r.tokens_in, r.tokens_out);
     }
   }
   const providers: ProviderHealth[] = [...byProvider.entries()]
@@ -154,5 +174,14 @@ export function summarize(rows: HealthRow[], now: Date, limits: LimitRow[] | nul
   if (neuronsToday >= WORKERS_AI_DAILY_NEURONS * 0.8) {
     warnings.push(`Workers AI has used about ${pct(Math.min(1, neuronsToday / WORKERS_AI_DAILY_NEURONS))} of today's 10,000 free neurons (resets 00:00 UTC).`);
   }
-  return { providers, routes, neuronsToday: Math.round(neuronsToday * 10) / 10, warnings };
+  if (nebiusUsdToday >= NEBIUS_DAILY_WARN_USD) {
+    warnings.push(`Nebius has used about $${nebiusUsdToday.toFixed(2)} of its $${NEBIUS_CREDIT_USD} credit today, so the free providers are often failing. Past the credit, Nebius charges the card.`);
+  }
+  return {
+    providers,
+    routes,
+    neuronsToday: Math.round(neuronsToday * 10) / 10,
+    nebiusUsdToday: Math.round(nebiusUsdToday * 1_000_000) / 1_000_000,
+    warnings,
+  };
 }

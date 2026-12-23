@@ -67,7 +67,7 @@ jobs:
           # env name = secret name; provider keys are attached only when their secret exists.
           map="LITELLM_MASTER_KEY=llm-hub-master-key DATABASE_URL=llm-hub-database-url
                GROQ_API_KEY=llm-hub-groq-api-key CEREBRAS_API_KEY=llm-hub-cerebras-api-key
-               GEMINI_API_KEY=llm-hub-gemini-api-key OPENROUTER_API_KEY=llm-hub-openrouter-api-key
+               GEMINI_API_KEY=llm-hub-gemini-api-key OPENROUTER_API_KEY=llm-hub-openrouter-api-key NEBIUS_API_KEY=llm-hub-nebius-api-key
                ANTHROPIC_API_KEY=llm-hub-anthropic-api-key REDIS_URL=llm-hub-redis-url"
           secrets=""
           for pair in $map; do

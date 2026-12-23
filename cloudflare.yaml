@@ -25,7 +25,19 @@ providers:
   cerebras: cerebras
   gemini: google-ai-studio
   cloudflare: workers-ai   # Workers AI on the same account: no key, 10,000 free neurons a day
+  nebius: custom-nebius    # a custom provider (below); Cloudflare names custom providers custom-<slug>
   anthropic: anthropic
+
+# Providers Cloudflare doesn't offer itself, added to the account as custom providers (AI Gateway > Custom Providers).
+# apply makes any that are missing; it never changes or deletes one. base_url is the root domain: the gateway adds
+# the provider's own path (/v1/chat/completions). credit: true means calls are paid from a prepaid or promo credit, so
+# every route tries it last, after all free providers (docs/models.md, "Nebius").
+custom_providers:
+  nebius:
+    name: Nebius Token Factory
+    base_url: https://api.tokenfactory.nebius.com
+    link: https://docs.tokenfactory.nebius.com
+    credit: true
 
 model_timeout_ms: 60000   # per provider try; the route then moves to the next provider
 model_retries: 1

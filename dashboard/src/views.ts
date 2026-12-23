@@ -5,7 +5,7 @@
 
 import type { ApiKey, AppRow, Activity, Group, Route, Usage, User } from "./db.ts";
 import type { Health } from "./health.ts";
-import { WORKERS_AI_DAILY_NEURONS } from "./health.ts";
+import { NEBIUS_CREDIT_USD, WORKERS_AI_DAILY_NEURONS } from "./health.ts";
 import type { LimitRow } from "./limits.ts";
 import { formatNumber as n, html, Safe } from "./util.ts";
 
@@ -276,6 +276,12 @@ function ms(v: number | null | undefined): string {
   return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`;
 }
 
+/** Dollars, with cents shown down to a tenth of a cent so small Nebius spend isn't rounded to $0.00. */
+function usd(v: number): string {
+  if (v === 0) return "$0";
+  return v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`;
+}
+
 function when(iso: string | null | undefined): string {
   return iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "never";
 }
@@ -418,11 +424,13 @@ function healthSection(h: Health): Safe {
               : html`<tr><td colspan="4" class="muted">No calls yet.</td></tr>`
           }</tbody>
         </table>
-        <div style="padding:.75rem 1rem" class="small"><b>Workers AI today:</b> about ${n(Math.round(h.neuronsToday))} of ${n(WORKERS_AI_DAILY_NEURONS)} free neurons ${meter(neuronShare)}</div></div>
+        <div style="padding:.75rem 1rem" class="small"><b>Workers AI today:</b> about ${n(Math.round(h.neuronsToday))} of ${n(WORKERS_AI_DAILY_NEURONS)} free neurons ${meter(neuronShare)}</div>
+        <div style="padding:0 1rem .75rem" class="small"><b>Nebius today:</b> about ${usd(h.nebiusUsdToday)} of the $${NEBIUS_CREDIT_USD} credit (tried last, only when every free provider fails)</div></div>
       </div>
       <p class="small muted">From this dashboard's own call log: calls made with hub keys and in the Playground. "From a backup" means a
       provider other than the model name's first choice answered, usually because the first one was out of free limit or failing.
-      The Workers AI figure is worked out from tokens at Cloudflare's published rates, so it's an estimate.</p>
+      The Workers AI and Nebius figures are worked out from tokens at the providers' published rates, so they're estimates;
+      Nebius's own Billing page has the real balance.</p>
     </section>`;
 }
 
@@ -714,7 +722,7 @@ export function activityPage(user: User, act: Activity, view: ActivityView): str
       ${stat("zap", n(totals.calls), `calls · ${n(totals.tokens_in + totals.tokens_out)} tokens`)}
       ${stat("alert", `${errRate}%`, `failed · ${n(totals.errors)} calls, ${n(totals.refused)} of them stopped by a limit or a model rule`)}
       ${stat("activity", ms(act.p50), `typical time · the slowest 5% took ${ms(act.p95)} or more`)}
-      ${stat("coins", "$0", "cost: every provider behind the hub is on its free plan")}
+      ${stat("coins", usd(act.nebiusUsd), "cost: Nebius credit used (estimate); every other provider is on its free plan")}
     </div>
     <div class="card"><b>Calls a day</b>
       ${act.daily.length ? html`${bars(act.daily, (d) => d.slice(5))}<p class="small muted" style="margin:.5rem 0 0">Red is failed calls. Days are UTC.</p>` : html`<p class="muted">No calls in this range yet.</p>`}

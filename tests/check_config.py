@@ -14,6 +14,9 @@ MODEL_NAMES = {"hub-fast", "hub-json", "hub-long", "hub-private", "hub-premium",
 PAID_GROUPS = {"hub-premium"}
 # Providers whose own pages say they don't keep API inputs by default (docs/models.md).
 PRIVATE_PROVIDERS = {"groq", "cerebras", "ollama", "ollama_chat"}
+# Providers paid from a prepaid or promo credit: allowed in free groups, but only as each group's last deployment, so
+# every free tier answers first, and never in hub-private (docs/models.md, "Nebius").
+CREDIT_PROVIDERS = {"nebius"}
 KEY_FIELDS = ("api_key", "api_base", "aws_secret_access_key", "vertex_credentials")
 
 
@@ -49,6 +52,11 @@ def check(config: dict, apps: dict) -> list[str]:
     missing = MODEL_NAMES - groups.keys()
     if missing:
         errors.append(f"model names with no deployment: {sorted(missing)}")
+
+    for name, deployments in groups.items():
+        credit = [i for i, d in enumerate(deployments) if provider(d.get("model", "")) in CREDIT_PROVIDERS]
+        if credit and credit[-1] != len(deployments) - 1 or len(credit) > 1:
+            errors.append(f"{name}: a credit-paid provider ({sorted(CREDIT_PROVIDERS)}) must be the group's one last deployment")
 
     for params in groups.get("hub-private", []):
         if provider(params.get("model", "")) not in PRIVATE_PROVIDERS:

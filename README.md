@@ -16,6 +16,7 @@ https://llm-hub-dashboard.sagebold99.workers.dev (sign-in works; usage numbers w
 
 ```
 apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Workers AI · Gemini (free tiers)
+                                                                 then Nebius (promo credit, last resort)
                                              llm-hub-private ──▶ Groq · Cerebras only
 ```
 
@@ -26,9 +27,9 @@ fit it. The rest of this README describes that self-hosted hub; the model names 
 
 | Model name | For | Goes to |
 |---|---|---|
-| `hub-fast` | short summaries, scoring | Groq, Cerebras, Workers AI, Gemini Flash-Lite, OpenRouter free; then `hub-long` |
-| `hub-json` | answers that must be one JSON object | Groq, Cerebras, Workers AI, Gemini Flash-Lite; then `hub-long` |
-| `hub-long` | course drafts, long context | Gemini Flash; then `hub-fast` |
+| `hub-fast` | short summaries, scoring | Groq, Cerebras, Workers AI, Gemini Flash-Lite, OpenRouter free; then `hub-long`; Nebius last |
+| `hub-json` | answers that must be one JSON object | Groq, Cerebras, Workers AI, Gemini Flash-Lite; then `hub-long`; Nebius last |
+| `hub-long` | course drafts, long context | Gemini Flash; then `hub-fast`; Nebius last |
 | `hub-private` | resumes, personal data | Groq, Cerebras only (no fallback) |
 | `hub-premium` | hard reasoning | Claude (paid); no app has it yet |
 | `hub-embed` | embeddings | Gemini embeddings |
@@ -50,6 +51,7 @@ script).
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
 | + | Dashboard: Google sign-in, free limits left, playground, apps with own keys and limits, Activity (calls, failures, speed), Connect, users, platforms (Cloudflare Worker + D1, free) | live; usage numbers wait on `CF_ANALYTICS_TOKEN` ([docs/dashboard.md](docs/dashboard.md)) |
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
+| + | Nebius Token Factory as the last step of the shared routes (custom provider, $25 promo credit, spend estimate on the dashboard) | live on the routes 2026-12-23; answers once the Nebius key is stored on `llm-hub` ([docs/models.md](docs/models.md#nebius-added-2026-12-23)) |
 
 Left for later, on purpose: Redis for the cache (only if the usage report shows repeats missing it; steps in
 [docs/operations.md](docs/operations.md)), Langfuse traces and a local Ollama model for `hub-private` (GitHub Models was retired on 2026-07-30).

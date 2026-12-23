@@ -54,16 +54,34 @@ def fallback_groups(config: dict, group: str) -> list[str]:
     return []
 
 
+def credit_providers(cf: dict) -> set[str]:
+    """Cloudflare names (custom-<slug>) of the custom providers paid from a credit."""
+    return {f"custom-{slug}" for slug, spec in (cf.get("custom_providers") or {}).items() if spec.get("credit")}
+
+
 def route_chain(config: dict, cf: dict, group: str) -> list[tuple[str, str]]:
     """The providers a route tries: its own, then those of the names config.yaml falls back to (one level, as the
-    hub's router does). hub-private never falls back: its providers are chosen for privacy."""
+    hub's router does), with credit-paid providers moved to the very end so every free one is tried first.
+    hub-private never falls back: its providers are chosen for privacy."""
     chain = group_chain(config, cf, group)
     if group != "hub-private":
         for other in fallback_groups(config, group):
             for pm in group_chain(config, cf, other):
                 if pm not in chain:
                     chain.append(pm)
-    return chain
+    paid = credit_providers(cf)
+    return [pm for pm in chain if pm[0] not in paid] + [pm for pm in chain if pm[0] in paid]
+
+
+def custom_provider_bodies(cf: dict) -> dict[str, dict]:
+    """{slug: create body} for cloudflare.yaml's custom_providers."""
+    out = {}
+    for slug, spec in (cf.get("custom_providers") or {}).items():
+        body = {"name": spec["name"], "slug": slug, "base_url": spec["base_url"], "enable": True}
+        if spec.get("link"):
+            body["link"] = spec["link"]
+        out[slug] = body
+    return out
 
 
 def route_elements(chain: list[tuple[str, str]], timeout: int, retries: int) -> list[dict]:
@@ -196,6 +214,25 @@ def sync(apply: bool) -> int:
                          "Gateway > Edit, Account Resources including this account, and the account id.")
     want = desired()
     changes = 0
+
+    # Custom providers first: a route can only name one that exists. Made when missing, never changed or deleted.
+    status, data = cf.call("GET", "/custom-providers?per_page=100")
+    if status >= 300 or data.get("success") is False:
+        msgs = "; ".join(str(e.get("message")) for e in data.get("errors") or []) or f"HTTP {status}"
+        raise SystemExit(f"Cloudflare refused to list custom providers: {msgs}")
+    have_custom = {c.get("slug"): c for c in (data.get("result") or [])}
+    for slug, body in custom_provider_bodies(load("cloudflare.yaml")).items():
+        have = have_custom.get(slug)
+        if have is None:
+            print(f"+ custom provider {slug} ({body['base_url']})")
+            changes += 1
+            if apply:
+                cf.must("POST", "/custom-providers", body)
+        elif have.get("base_url", "").rstrip("/") != body["base_url"].rstrip("/") or not have.get("enable", True):
+            print(f"! custom provider {slug} differs ({have.get('base_url')}, enabled {have.get('enable')}); "
+                  "fix it in the dashboard (AI Gateway > Custom Providers): apply leaves existing ones alone")
+        else:
+            print(f"= custom provider {slug}")
     for gid, g in want.items():
         status, data = cf.call("GET", f"/gateways/{gid}")
         exists = status == 200 and data.get("success") is not False
@@ -247,6 +284,8 @@ def sync(apply: bool) -> int:
 
 
 def show() -> int:
+    for slug, body in custom_provider_bodies(load("cloudflare.yaml")).items():
+        print(f"custom provider custom-{slug}: {body['base_url']}")
     for gid, g in desired().items():
         print(f"gateway {gid}: {g['settings']}")
         for name, elements in g["routes"].items():

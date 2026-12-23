@@ -56,6 +56,25 @@ class RoutesTest(unittest.TestCase):
             self.assertLess(order.index("workers-ai"), order.index("google-ai-studio"), name)
         self.assertNotIn("workers-ai", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
 
+    def test_nebius_is_last_in_every_shared_route_and_never_private(self):
+        r = self.want["llm-hub"]["routes"]
+        for name in ("hub-fast", "hub-json", "hub-long"):
+            self.assertEqual(walk(r[name])[-1], "custom-nebius", name)
+            self.assertEqual(walk(r[name]).count("custom-nebius"), 1, name)
+        self.assertNotIn("custom-nebius", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
+
+    def test_every_custom_provider_in_a_route_is_declared(self):
+        cf = cg.load("cloudflare.yaml")
+        declared = {f"custom-{slug}" for slug in cf.get("custom_providers") or {}}
+        for g in self.want.values():
+            for elements in g["routes"].values():
+                for provider in walk(elements):
+                    if provider.startswith("custom-"):
+                        self.assertIn(provider, declared)
+        body = cg.custom_provider_bodies(cf)["nebius"]
+        self.assertEqual(body["base_url"], "https://api.tokenfactory.nebius.com")   # root domain: the gateway adds /v1/...
+        self.assertTrue(body["enable"])
+
     def test_dashboard_knows_each_routes_first_provider(self):
         import re
         src = (ROOT / "dashboard" / "src" / "health.ts").read_text()
