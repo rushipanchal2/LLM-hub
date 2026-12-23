@@ -55,6 +55,7 @@ Figures from the providers' pages unless marked; "per call" assumes about 500 to
 | **Mistral Experiment tier** | About 1B tokens a month (third-party figure) | Large | Yes: Mistral account, phone check | No: the free tier requires opting in to training on inputs | Only for non-personal jobs. Read Mistral's terms before signing up. |
 | **Hugging Face Inference Providers** | Free users get no monthly credits now ("None" on HF's pricing page) | 0 | — | — | Out. |
 | **GitHub Models** | Retired on 2026-07-30 per GitHub's docs | 0 | — | — | Out. The README's "later" list still names it; this PR drops that. |
+| **Nebius Token Factory** (added 2026-12-23) | No free tier; a $25 promo credit, then the card | ~55,000 calls for the $25 on `openai/gpt-oss-120b` ($0.15 in / $0.60 out per 1M) | Yes: Nebius account (sagebold99) and key | No: keeps inputs unless Zero Data Retention is on | Custom provider on the gateway, tried last on every shared route. Details: models.md, "Nebius". |
 | **Shared pool of other people's keys** | — | — | — | — | Out: Rishi said "Leave it out" on 2026-12-22, and Groq, Cerebras and Google terms rule it out. |
 
 ### Recommended order
@@ -69,6 +70,8 @@ Figures from the providers' pages unless marked; "per call" assumes about 500 to
    figures.
 3. **Ask AI Academy to use the cache** on repeat jobs (a one-line change there; the academy's own thread).
 4. Only if the Activity page shows Workers AI running out too: Mistral (non-private jobs only), then OpenRouter.
+5. **(Built 2026-12-23, not live yet) Nebius as the very last step** of `hub-fast`, `hub-json` and `hub-long`, on
+   Rishi's promo credit. Goes live after Rishi's Nebius key is stored and `apply` runs (setup.md, "Nebius").
 
 ## Better visibility: what the dashboard should show
 
@@ -98,6 +101,7 @@ Cloudflare analytics.
 
 - Say which of the capacity and visibility steps to build first (recommended: Workers AI plus the health strip).
 - Add `CF_ANALYTICS_TOKEN` to the dashboard Worker.
+- Nebius: apply the Token Factory promo code, make a key, say yes to `apply`, store the key (setup.md, "Nebius").
 - Before Mistral or OpenRouter: decide whether a new account is worth it; signing up and accepting their terms is
   Rishi's.
 

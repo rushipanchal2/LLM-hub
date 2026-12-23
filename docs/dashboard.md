@@ -125,9 +125,13 @@ The Overview has a **Provider health, last 24 hours** section and red banners wh
 - **Per model name:** calls, calls no provider answered, and calls "from a backup" (answered by someone other than the
   route's first provider, listed in `FIRST_PROVIDER` in `src/health.ts` and checked against the routes in CI).
 - **Workers AI today:** an estimate of neurons used out of the 10,000 free a day, worked out from tokens.
+- **Nebius today (added 2026-12-23):** an estimate of dollars of the $25 promo credit used today, from tokens at
+  Nebius's prices (`NEBIUS_USD_PER_M` in `src/health.ts`); the Activity page's cost tile prices Nebius calls the same
+  way for its range. Nebius is the one provider that costs money, so it has a limit row (no daily cap published) and
+  a warning past $0.50 in a day.
 - **Warnings:** a model name failing 20% or more of its last 15 minutes (5 calls or more); half or more of answers
   coming from a backup; a provider at 80% of a daily limit (needs `CF_ANALYTICS_TOKEN`); Workers AI at 80% of its
-  neurons.
+  neurons; Nebius past $0.50 of credit in a day.
 
 All of it comes from the dashboard's own call log, so it covers calls made with hub keys and in the Playground. Apps
 calling the gateways directly show only in the Free limits table.
@@ -219,6 +223,8 @@ prototypes draw from. The providers' terms, read 2026-12-22, don't allow that:
 - **Groq:** its services agreement lets an account be used only by its own authorized users and says a customer
   "may not resell or lease access to its Account". It is less direct than the other two, but a pool of strangers'
   accounts doesn't fit it.
+- **Nebius** (read 2026-12-23): its services agreement (4.1.7) bars transferring or assigning the services to third
+  parties without Nebius's written consent, and (7.2) makes the account holder answer for all use of their login.
 
 So the dashboard doesn't take anyone's provider keys. On 2026-12-22 Rishi chose to leave other people's keys out
 altogether: the hub runs only on Rishi's own provider accounts. Options that would fit the terms, for later:

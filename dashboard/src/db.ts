@@ -1,6 +1,6 @@
 // Everything the dashboard keeps in D1: users, personal hub keys, daily usage, edited provider limits, an audit log.
 
-import type { HealthRow } from "./health.ts";
+import { estimateNebiusUsd, type HealthRow } from "./health.ts";
 import { nowIso, randomToken, sha256Hex, utcDay } from "./util.ts";
 
 export type Role = "admin" | "member";
@@ -514,7 +514,17 @@ export async function activity(db: D1Database, f: ActivityFilter) {
     )
     .bind(...w.args)
     .all<LogRow>();
+  // Nebius is the one provider that costs money (promo credit, then the card): price its tokens for the cost tile.
+  const { results: nebius } = await db
+    .prepare(
+      `SELECT served_by, COALESCE(SUM(tokens_in), 0) AS tokens_in, COALESCE(SUM(tokens_out), 0) AS tokens_out FROM request_log
+       WHERE ${w.sql} AND served_by LIKE 'custom-nebius/%' GROUP BY served_by`,
+    )
+    .bind(...w.args)
+    .all<{ served_by: string; tokens_in: number; tokens_out: number }>();
+  const nebiusUsd = nebius.reduce((sum, r) => sum + estimateNebiusUsd(r.served_by.slice("custom-nebius/".length), r.tokens_in, r.tokens_out), 0);
   return {
+    nebiusUsd,
     totals: {
       calls: totals?.calls ?? 0,
       errors: totals?.errors ?? 0,

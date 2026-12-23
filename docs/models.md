@@ -21,6 +21,7 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 | Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 | Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
+| Nebius Token Factory | `openai/gpt-oss-120b`, last in `hub-fast` and `hub-json` (and so last in `hub-long`'s fallback) | 5 (a low weight on the self-hosted hub; Nebius scales its own limit from your use) | [gpt-oss-120b on Nebius](https://nebius.com/models/openai/gpt-oss-120b) |
 | Anthropic | `claude-sonnet-5` | none (paid) | |
 
 Free-tier limits and model ids change often. The limits above come from OpenRouter's comparison (verified by them in
@@ -30,12 +31,45 @@ model id shows up as a failed deploy check: change the id here and redeploy.
 Not in phase 1: a local Ollama model for `hub-private`. GitHub Models was retired on 2026-07-30, so it is no longer
 an option. Adding capacity (Workers AI first; Kaggle ruled out): [capacity-and-visibility.md](capacity-and-visibility.md).
 
+## Nebius (added 2026-12-23)
+
+Nebius Token Factory is an OpenAI-compatible API (`https://api.tokenfactory.nebius.com/v1/`, `Authorization: Bearer`
+key). Cloudflare's AI Gateway doesn't list Nebius as a provider, so the hub adds it as a **custom provider** (slug
+`nebius`, called `custom-nebius` in routes, logs and analytics), declared in `cloudflare.yaml` under
+`custom_providers` and made by `scripts/cloudflare_gateway.py apply`.
+
+- **Model:** `openai/gpt-oss-120b`, the same model Groq and Cerebras serve, so answers look alike whichever provider
+  answers. 131K context, tool calling and structured output listed on Nebius's model page.
+- **Not free.** Nebius has no free tier. It runs on a $25 Token Factory promo credit at $0.15 per million tokens in
+  and $0.60 out (Nebius's model page, read 2026-12-23): about 2,200 calls of 1,000 tokens in and 500 out per dollar,
+  so roughly 55,000 calls for $25. Nebius's billing page says a billing account needs a bank card, and once the
+  balance is below zero the card is charged. So:
+  - every route tries Nebius **last**, after every free provider (the script moves credit-paid providers to the end
+    of each route; `tests/check_config.py` keeps it the last deployment of its group);
+  - the dashboard shows an estimate of today's Nebius spend and warns past $0.50 a day; Nebius's own Billing page has
+    the real balance.
+- **Rate limits:** Nebius sets them per account in its console (Rate Limits page) and raises them by 20% when you
+  use 80% or more for 15 minutes, up to 4x the base. No published daily cap.
+- **Private data:** Nebius keeps inputs and outputs (in Finland) to speed up later answers unless Zero Data
+  Retention is turned on for the whole account; it never trains on them. So Nebius is **not** in `hub-private`. It
+  could be added there after you turn on Zero Data Retention in the Nebius profile, with that written down here.
+- **Terms and the key pool:** the Nebius Services Agreement (section 4.1.7) says you may not transfer or assign the
+  services to third parties without Nebius's written consent, and (7.2) you answer for all use under your login. Your
+  own apps calling through your own key is fine (Nebius calls these "Customer Products"). A pool of other people's
+  Nebius keys would run into the same problem as Groq, Cerebras and Google (`docs/dashboard.md`). Section 4.1.10(a)
+  also says the services are not for "consumer, personal, family, or household purposes".
+- **Checked live?** Not yet: it needs your Nebius key. The custom-provider address format comes from Cloudflare's
+  Custom Providers page (base URL is the root domain; the gateway adds `/v1/chat/completions`). After the key is
+  stored, `python3 tests/cloudflare_smoke.py llm-hub --each` calls `custom-nebius/openai/gpt-oss-120b` on its own.
+  If that says 404, change `base_url` in `cloudflare.yaml` to `https://api.tokenfactory.nebius.com/v1`.
+
 ## Costs
 
-Every free-tier deployment sets `input_cost_per_token: 0` and `output_cost_per_token: 0`, so the hub's spend shows
+Nebius aside (above), every free-tier deployment sets `input_cost_per_token: 0` and `output_cost_per_token: 0`, so the hub's spend shows
 real money only. App keys start at a $0 budget: they can use every free model, and the hub refuses them any paid
 model before the call is made (HTTP 422, checked in the smoke test). Only `hub-premium` costs money, and no app has
-it yet.
+it yet. Nebius's deployments also set both costs to 0, so the self-hosted hub's $0 app budgets keep working: its
+spend is paid from the promo credit and watched on Nebius's Billing page and the dashboard, not by the hub's budgets.
 
 ## Private data (`hub-private`)
 
