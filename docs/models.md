@@ -58,7 +58,12 @@ key). Cloudflare's AI Gateway doesn't list Nebius as a provider, so the hub adds
   own apps calling through your own key is fine (Nebius calls these "Customer Products"). A pool of other people's
   Nebius keys would run into the same problem as Groq, Cerebras and Google (`docs/dashboard.md`). Section 4.1.10(a)
   also says the services are not for "consumer, personal, family, or household purposes".
-- **Checked live?** Not yet: it needs your Nebius key. The custom-provider address format comes from Cloudflare's
+- **Live since 2026-12-23 ~02:52 UTC** (Rishi's "Add it live"): the custom provider `nebius` exists on the account and
+  `hub-fast`, `hub-json` and `hub-long` on `llm-hub` end with `custom-nebius/openai/gpt-oss-120b` (new versions
+  8b2027ca, 1bceb810 and 72c76cc6). The versions before it stay under each route's **Versions** in Cloudflare for a
+  rollback (22eeedb3, 2627fbea and 953c3be9). Until the Nebius key is stored on `llm-hub`, that last step just fails
+  and the route behaves as before.
+- **Checked end to end?** Not yet: it needs your Nebius key. The custom-provider address format comes from Cloudflare's
   Custom Providers page (base URL is the root domain; the gateway adds `/v1/chat/completions`). After the key is
   stored, `python3 tests/cloudflare_smoke.py llm-hub --each` calls `custom-nebius/openai/gpt-oss-120b` on its own.
   If that says 404, change `base_url` in `cloudflare.yaml` to `https://api.tokenfactory.nebius.com/v1`.

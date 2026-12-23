@@ -82,8 +82,8 @@ Nebius is tried last on every shared route and is paid from a promo credit, then
 3. Optional, to protect the card: set a low billing threshold or notifications on the **Billing** page.
 4. Make an API key: **API keys > Create API key**, name it `llm-hub`, **Create**. Nebius shows it once, so copy it
    straight into your password manager; don't send it to anyone.
-5. Ask me to run `scripts/cloudflare_gateway.py apply` (or run it yourself as in step 4): it adds the custom provider
-   **Nebius Token Factory** to the account and a last step to `hub-fast`, `hub-json` and `hub-long` on `llm-hub`.
+5. Done 2026-12-23: the custom provider **Nebius Token Factory** is on the account and is the last step of
+   `hub-fast`, `hub-json` and `hub-long` on `llm-hub` (`scripts/cloudflare_gateway.py apply` does the same).
 6. In Cloudflare: **AI > AI Gateway > llm-hub > Provider Keys > Add**, pick **Nebius Token Factory**, alias `default`,
    paste the key and save. Optionally give the key a rate limit (for example 30 a minute) so a runaway app can't burn
    the credit.

@@ -70,8 +70,8 @@ Figures from the providers' pages unless marked; "per call" assumes about 500 to
    figures.
 3. **Ask AI Academy to use the cache** on repeat jobs (a one-line change there; the academy's own thread).
 4. Only if the Activity page shows Workers AI running out too: Mistral (non-private jobs only), then OpenRouter.
-5. **(Built 2026-12-23, not live yet) Nebius as the very last step** of `hub-fast`, `hub-json` and `hub-long`, on
-   Rishi's promo credit. Goes live after Rishi's Nebius key is stored and `apply` runs (setup.md, "Nebius").
+5. **(Built and on the routes 2026-12-23) Nebius as the very last step** of `hub-fast`, `hub-json` and `hub-long`, on
+   Rishi's promo credit. Answers once Rishi's Nebius key is stored (setup.md, "Nebius").
 
 ## Better visibility: what the dashboard should show
 
@@ -101,7 +101,7 @@ Cloudflare analytics.
 
 - Say which of the capacity and visibility steps to build first (recommended: Workers AI plus the health strip).
 - Add `CF_ANALYTICS_TOKEN` to the dashboard Worker.
-- Nebius: apply the Token Factory promo code, make a key, say yes to `apply`, store the key (setup.md, "Nebius").
+- Nebius: apply the Token Factory promo code, make a key, store it on `llm-hub` (setup.md, "Nebius").
 - Before Mistral or OpenRouter: decide whether a new account is worth it; signing up and accepting their terms is
   Rishi's.
 
