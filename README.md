@@ -10,7 +10,7 @@ with one route per model name, built from this repo by `scripts/cloudflare_gatew
 
 **Dashboard:** a small web app on Cloudflare's free Workers plan: sign in with Google, see how much of each free
 limit is left today, try the model names, register apps with their own keys and limits, watch every call on an
-Activity page, and (admins) add people, models and providers. Live at
+Activity page, hand over batches as background jobs, and (admins) add people, models and providers. Live at
 https://llm-hub-dashboard.sagebold99.workers.dev (sign-in works; usage numbers wait on one more token). Setup and how it works:
 [docs/dashboard.md](docs/dashboard.md).
 
@@ -50,6 +50,7 @@ script).
 | 4 | Shared Python and TypeScript clients; guides for LinkAgent, the router and Autodev; Claude-format endpoint | built ([docs/apps.md](docs/apps.md)) |
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
 | + | Dashboard: Google sign-in, free limits left, playground, apps with own keys and limits, Activity (calls, failures, speed), Connect, users, platforms (Cloudflare Worker + D1, free) | live; usage numbers wait on `CF_ANALYTICS_TOKEN` ([docs/dashboard.md](docs/dashboard.md)) |
+| + | Background jobs: apps send up to 100 calls at once and collect answers later; queue + 10-minute cron, retries after rate limits, 30% of each day kept for live calls, no `hub-private` | built 2026-12-24, needs the queue, a migration and a deploy ([docs/jobs.md](docs/jobs.md)) |
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 | + | Nebius Token Factory as the last step of the shared routes (custom provider, $25 promo credit, spend estimate on the dashboard) | live on the routes 2026-12-23; answers once the Nebius key is stored on `llm-hub` ([docs/models.md](docs/models.md#nebius-added-2026-12-23)) |
 

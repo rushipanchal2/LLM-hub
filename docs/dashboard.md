@@ -233,6 +233,15 @@ altogether: the hub runs only on Rishi's own provider accounts. Options that wou
   (bring your own key). It doesn't add capacity for AI Academy.
 - **More capacity for AI Academy:** your own accounts' paid tiers, or more free providers on your own accounts.
 
+## Background jobs (added 2026-12-24)
+
+Apps can hand the hub a batch of up to 100 calls at `POST /v1/jobs` and collect the answers later at
+`GET /v1/jobs/<id>`, so a GitHub Actions run doesn't wait on free-tier limits. A Cloudflare Queue (`llm-hub-jobs`)
+runs the calls one at a time, with a 10-minute cron as the fallback; rate-limited calls wait and retry; background
+calls stop at 70% of a person's or app's daily calls so live features keep the rest; `hub-private` isn't allowed.
+The **Jobs** page (under Watch) shows each job's progress, tries, timings and errors, never the text. Everything,
+including the setup steps (make the queue, apply migration `0005_jobs.sql`, deploy): [jobs.md](jobs.md).
+
 ## Calling the hub with a key
 
 ```bash

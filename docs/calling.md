@@ -118,6 +118,12 @@ print(reply.choices[0].message.content, reply.model)  # reply.model names the pr
 | `CONTENT_LLM_MODEL` | `hub-json` |
 | `CONTENT_LLM_API_KEY` | the `academy-content` key (Secret Manager: `llm-hub-key-academy-content`) |
 
+## Background jobs
+
+For batch work that doesn't need the answer right away (news summaries, drafts, scripts), send up to 100 calls in one
+`POST /v1/jobs` to the hub dashboard and collect the answers later; the hub works through rate limits for you.
+Details and examples: [jobs.md](jobs.md).
+
 ## Errors to expect
 
 | HTTP | Meaning | What the app should do |

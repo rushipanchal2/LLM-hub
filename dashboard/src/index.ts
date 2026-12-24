@@ -39,6 +39,7 @@ import { chat, handleApi, modelsFor } from "./hub.ts";
 import { DEFAULT_LIMITS, countByModel, limitRows, parseLimit, withOverrides } from "./limits.ts";
 import type { Counted } from "./limits.ts";
 import { normalizeEmail } from "./util.ts";
+import { backgroundShare, cancelJob, consume, getJob, jobCalls, listJobs, sweep } from "./jobs.ts";
 import type { ActivityView, Check, Flash } from "./views.ts";
 import {
   APP_JS,
@@ -47,6 +48,8 @@ import {
   activityPage,
   appsPage,
   connectPage,
+  jobPage,
+  jobsPage,
   keysPage,
   limitsPage,
   lockedPage,
@@ -104,6 +107,8 @@ const MESSAGES: Record<string, Flash> = {
   "route-saved": { text: "Saved." },
   "provider-added": { text: "Provider added. It shows on the Overview with today's usage." },
   "provider-bad": { text: "A provider needs a name and a model, and the console address must start with https://.", bad: true },
+  "job-cancelled": { text: "Job cancelled. Calls that hadn't started won't run." },
+  "job-missing": { text: "That job isn't yours, or doesn't exist any more (answers are kept a day).", bad: true },
 };
 
 function flashFrom(url: URL): Flash | undefined {
@@ -386,6 +391,36 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
     return redirect(`/apps?m=app-removed${app.owner !== user.email ? "&all=1" : ""}`);
   }
 
+  if (path === "/jobs" && request.method === "GET") {
+    const everyone = user.role === "admin" && url.searchParams.get("all") === "1";
+    const jobs = await listJobs(env.DB, { email: everyone ? null : user.email });
+    const apps = await listApps(env.DB, everyone ? null : user.email);
+    return htmlResponse(
+      jobsPage({
+        user,
+        jobs,
+        appNames: Object.fromEntries(apps.map((a) => [a.id, a.name])),
+        everyone,
+        queue: Boolean(env.JOBS_QUEUE),
+        share: backgroundShare(env),
+        origin: url.origin,
+        message: flashFrom(url),
+      }),
+    );
+  }
+  if (path === "/jobs/cancel" && request.method === "POST") {
+    const job = await getJob(env.DB, String((await request.formData()).get("id") ?? ""));
+    if (!job || (job.email !== user.email && user.role !== "admin")) return redirect("/jobs?m=job-missing");
+    await cancelJob(env.DB, job.id);
+    return redirect(`/jobs/${job.id}?m=job-cancelled`);
+  }
+  if (path.startsWith("/jobs/job_") && request.method === "GET") {
+    const job = await getJob(env.DB, path.slice("/jobs/".length));
+    if (!job || (job.email !== user.email && user.role !== "admin")) return redirect("/jobs?m=job-missing");
+    const app = job.app_id ? await getApp(env.DB, job.app_id) : null;
+    return htmlResponse(jobPage(user, job, await jobCalls(env.DB, job.id), app?.name ?? (job.app_id ? job.app_id : null), flashFrom(url)));
+  }
+
   if (path === "/keys" && request.method === "GET") return htmlResponse(keysPage(user, await listKeys(env.DB, user.email), url.origin, undefined, flashFrom(url)));
   if (path === "/keys" && request.method === "POST") {
     const form = await request.formData();
@@ -535,11 +570,23 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   return htmlResponse(notFoundPage(user), 404);
 }
 
+export const DAILY_CRON = "17 3 * * *";
+
 export default {
-  /** Daily: drop call-log rows older than 30 days (wrangler.jsonc triggers.crons). */
-  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    const gone = await pruneLog(env.DB);
-    console.log(JSON.stringify({ evt: "hub.prune", rows: gone }));
+  /** Daily: drop call-log rows older than 30 days. Every 10 minutes: run due background-job calls and drop old jobs
+   * (wrangler.jsonc triggers.crons). */
+  async scheduled(event: ScheduledController, env: Env): Promise<void> {
+    if (event.cron === DAILY_CRON) {
+      const gone = await pruneLog(env.DB);
+      console.log(JSON.stringify({ evt: "hub.prune", rows: gone }));
+      return;
+    }
+    const r = await sweep(env, fetch);
+    if (r.ran || r.pruned) console.log(JSON.stringify({ evt: "hub.jobs.sweep", ...r }));
+  },
+  /** Background-job calls from the JOBS_QUEUE queue, one message per call. */
+  async queue(batch: MessageBatch<{ call: string }>, env: Env): Promise<void> {
+    await consume(batch, env, fetch);
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
@@ -552,4 +599,4 @@ export default {
       );
     }
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env, { call: string }>;

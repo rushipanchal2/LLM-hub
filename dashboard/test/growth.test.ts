@@ -213,14 +213,14 @@ test("the daily job drops call-log rows older than 30 days", async () => {
   const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
   env.DB.raw.prepare("INSERT INTO request_log (at, email, source, model, status, ms) VALUES (?, 'ana@gmail.com', 'api', 'hub-fast', 200, 5)").run(old);
   env.DB.raw.prepare("INSERT INTO request_log (at, email, source, model, status, ms) VALUES (?, 'ana@gmail.com', 'api', 'hub-fast', 200, 5)").run(new Date().toISOString());
-  await worker.scheduled({} as any, env);
+  await worker.scheduled({ cron: "17 3 * * *" } as any, env);
   assert.equal((env.DB.raw.prepare("SELECT COUNT(*) AS n FROM request_log").get() as any).n, 1);
   assert.equal(await pruneLog(env.DB), 0);
 });
 
 test("every page has the sidebar, the theme script, and admin links only for admins", async () => {
   const { env, ana, admin } = await setup();
-  for (const path of ["/", "/apps", "/keys", "/connect", "/activity", "/playground"]) {
+  for (const path of ["/", "/apps", "/keys", "/connect", "/activity", "/playground", "/jobs"]) {
     const page = await (await handle(req(path, { cookie: ana }), env, fetch)).text();
     assert.match(page, /<aside class="side">/, path);
     assert.match(page, /src="\/theme.js"/, path);

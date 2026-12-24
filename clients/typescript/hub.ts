@@ -225,4 +225,80 @@ export class HubClient {
     );
     return body.embeddings.map((row: any) => row.values);
   }
+
+  // ---------------------------------------------------------------- background jobs (hub dashboard address only)
+
+  private async getJson(path: string): Promise<any> {
+    const res = await this.doFetch(`${this.base}${path}`, {
+      headers: { authorization: `Bearer ${this.apiKey}`, "user-agent": "llm-hub-client/1.0 (node)" },
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    const raw = await res.text();
+    if (!res.ok) {
+      let kind = "";
+      let message = raw.slice(0, 500);
+      try {
+        const err = JSON.parse(raw)?.error ?? {};
+        kind = String(err.type ?? "");
+        message = String(err.message ?? message).slice(0, 500);
+      } catch {
+        /* not JSON */
+      }
+      throw new HubError(res.status, kind, message);
+    }
+    return JSON.parse(raw);
+  }
+
+  /** Hands the hub up to 100 calls on one route and returns at once; the hub runs them in the background within the
+   * free limits (docs/jobs.md). Only through the hub dashboard (HUB_URL = the dashboard's /v1, a hubk_ key), and
+   * never with hub-private. Keep the returned id and collect the answers later with getJob. */
+  async submitJob(job: {
+    model: string;
+    name?: string;
+    params?: Record<string, unknown>;
+    cacheTtl?: number;
+    calls: { ref?: string; messages: ChatMessage[]; params?: Record<string, unknown> }[];
+  }): Promise<HubJob> {
+    if (this.gateway || this.compat) throw new HubError(0, "config", "background jobs need the hub dashboard's address, not the gateway's");
+    return this.post("/jobs", { model: job.model, name: job.name, params: job.params, cache_ttl: job.cacheTtl, calls: job.calls });
+  }
+
+  /** A job's progress and, for each call that has run, its answer (content) under the ref you gave it. */
+  async getJob(id: string, opts: { calls?: boolean } = {}): Promise<HubJob> {
+    return this.getJson(`/jobs/${encodeURIComponent(id)}${opts.calls === false ? "?calls=0" : ""}`);
+  }
+
+  /** Deletes a job and its stored answers once you have saved them (otherwise they go a day after the job ends). */
+  async deleteJob(id: string): Promise<void> {
+    const res = await this.doFetch(`${this.base}/jobs/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${this.apiKey}`, "user-agent": "llm-hub-client/1.0 (node)" },
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok && res.status !== 404) throw new HubError(res.status, "delete_failed", (await res.text()).slice(0, 200));
+  }
 }
+
+export type HubJobCall = {
+  ref: string | null;
+  index: number;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  content: string | null;
+  finish_reason: string | null;
+  error: string | null;
+  attempts: number;
+  next_try_at: string | null;
+};
+
+export type HubJob = {
+  id: string;
+  name: string | null;
+  model: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  total: number;
+  done: number;
+  failed: number;
+  waiting: number;
+  answers_kept_until: string;
+  calls?: HubJobCall[];
+};
