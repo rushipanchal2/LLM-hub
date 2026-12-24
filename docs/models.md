@@ -17,7 +17,8 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 | Provider | Models used | Free-tier limit set as `rpm` | Source |
 |---|---|---|---|
 | Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 10 (100 a day, 200K tokens a day; read 2026-12-22). One limit for all routes, so since 2026-12-24 `hub-private` tries Groq first and `hub-fast` and `hub-json` try it last of the free providers | [Groq models](https://console.groq.com/docs/models) |
-| Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) |
+| Groq (added 2026-12-24) | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, in every route just before Groq's `gpt-oss-120b`, and in `hub-private` right after it | 10 each (100 a day and 200K tokens a day each on the free plan, read 2026-12-24; Groq's page doesn't say outright that each model has its own quota) | [Groq rate limits](https://console.groq.com/docs/rate-limits) |
+| Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) Not a free tier: a $5 trial credit that expires 30 days after it's granted; then Cerebras stops answering until credits are bought (rate limits page, read 2026-12-24), and routes move on to the next provider |
 | Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras and Gemini | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 | Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
@@ -30,6 +31,19 @@ model id shows up as a failed deploy check: change the id here and redeploy.
 
 Not in phase 1: a local Ollama model for `hub-private`. GitHub Models was retired on 2026-07-30, so it is no longer
 an option. Adding capacity (Workers AI first; Kaggle ruled out): [capacity-and-visibility.md](capacity-and-visibility.md).
+
+## More free models (2026-12-24)
+
+Rishi, 2026-12-24 ("Add them"), after the budget report: Groq's `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` joined
+every route. On `hub-fast`, `hub-json` and `hub-long` they come before Groq's `gpt-oss-120b`, so shared work uses
+them first and leaves `gpt-oss-120b`'s 100 calls a day for `hub-private`. On `hub-private` they come right after
+`gpt-oss-120b`, so learners' questions keep going when its daily limit runs out. Groq keeps no API inputs by default,
+the same reason Groq is on the private route.
+
+Cerebras Qwen 3.8 27B and Inkling 2 Small were **not** added: re-reading Cerebras's rate limits page showed the
+"Free Trial" is a $5 credit that expires 30 days after it's granted, so more Cerebras models would spend the same
+credit faster, not add free room. The route versions before this change stay under each route's **Versions** in
+Cloudflare for a rollback: `hub-fast` f09af197, `hub-json` 38ed3751, `hub-long` b7ec4a09, `hub-private` dfd815dc.
 
 ## Nebius (added 2026-12-23)
 
