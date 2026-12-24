@@ -104,3 +104,26 @@ class RoutesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DashboardRouteCopyTest(unittest.TestCase):
+    def test_providers_page_copy_of_the_routes_matches(self):
+        """dashboard/src/providers.ts ROUTE_CHAINS (the Providers page's 'Hub models that use it') must match the
+        routes this script makes, so the page never shows a provider in the wrong place."""
+        import json
+        import re
+        text = (ROOT / "dashboard" / "src" / "providers.ts").read_text()
+        block = re.search(r"ROUTE_CHAINS: Record<string, \[string, string\]\[\]> = (\{.*?\});\n// ROUTE_CHAINS_JSON_END", text, re.S)
+        self.assertIsNotNone(block, "ROUTE_CHAINS block not found")
+        listed = json.loads(block.group(1))
+        want = {}
+        for g in cg.desired().values():
+            for route, elements in g["routes"].items():
+                by_id = {e["id"]: e for e in elements}
+                node, chain = by_id["start"]["outputs"]["next"]["elementId"], []
+                while node != "end":
+                    e = by_id[node]
+                    chain.append([e["properties"]["provider"], e["properties"]["model"]])
+                    node = e["outputs"]["fallback"]["elementId"]
+                want[route] = chain
+        self.assertEqual(listed, want)
