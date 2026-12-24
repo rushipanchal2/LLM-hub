@@ -3,6 +3,7 @@
 // server's token, is counted in D1 and written to the call log (no prompt or answer text), and leaves one line in
 // the Worker's logs for Cloudflare's own log search.
 
+import { capacity } from "./capacity.ts";
 import type { Env, Fetch } from "./env.ts";
 import type { App, Route, User } from "./db.ts";
 import { appUsageToday, listRoutes, logRefused, ownerOfKey, recordCall, usageToday } from "./db.ts";
@@ -180,6 +181,7 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     }
     return json(200, out);
   }
+  if (path === "/v1/capacity" && request.method === "GET") return json(200, await capacity(env, doFetch, owner.user, owner.app));
   if (path === "/v1/jobs" || path.startsWith("/v1/jobs/")) return handleJobsApi(env, request, path, owner, routes);
   if (path === "/v1/chat/completions" && request.method === "POST") {
     const length = Number(request.headers.get("content-length") ?? 0);

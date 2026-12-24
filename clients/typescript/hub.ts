@@ -268,6 +268,14 @@ export class HubClient {
     return this.getJson(`/jobs/${encodeURIComponent(id)}${opts.calls === false ? "?calls=0" : ""}`);
   }
 
+  /** What this key can still spend today: calls left for the person and app, how many background jobs may still use,
+   * each provider's free limit left and route warnings (docs/dashboard.md, "Capacity for agents"). Hub dashboard
+   * address only. Ask before a big run and size the batch to background.left. */
+  async capacity(): Promise<HubCapacity> {
+    if (this.gateway || this.compat) throw new HubError(0, "config", "capacity needs the hub dashboard's address, not the gateway's");
+    return this.getJson("/capacity");
+  }
+
   /** Deletes a job and its stored answers once you have saved them (otherwise they go a day after the job ends). */
   async deleteJob(id: string): Promise<void> {
     const res = await this.doFetch(`${this.base}/jobs/${encodeURIComponent(id)}`, {
@@ -278,6 +286,29 @@ export class HubClient {
     if (!res.ok && res.status !== 404) throw new HubError(res.status, "delete_failed", (await res.text()).slice(0, 200));
   }
 }
+
+export type HubSpend = { used: number; limit: number; left: number };
+
+export type HubCapacity = {
+  day: string;
+  resets_at: string;
+  person: HubSpend & { email: string };
+  app: (HubSpend & { id: string; name: string }) | null;
+  background: { share: number; stops_at: number; used_by_jobs_today: number; left: number; note: string };
+  providers: {
+    provider: string;
+    model: string;
+    routes: string[];
+    paid_from: "free tier" | "credit";
+    requests_today: number;
+    requests_left: number | null;
+    tokens_left: number | null;
+    used_share: number | null;
+  }[];
+  analytics_error: string | null;
+  routes: { route: string; calls_24h: number; failed_24h: number; fell_back_24h: number; failed_last_15_min: number; calls_last_15_min: number }[];
+  warnings: string[];
+};
 
 export type HubJobCall = {
   ref: string | null;

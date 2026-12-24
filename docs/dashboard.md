@@ -83,7 +83,8 @@ What the providers' pages said on 2026-12-21:
 2. Make a key on the app's card and put it on the app's server as `HUB_KEY`, with
    `HUB_BASE_URL=https://llm-hub-dashboard.sagebold99.workers.dev/v1`.
 3. Use any OpenAI-compatible client with those two settings. `GET /v1/usage` tells the app how much is left today;
-   `GET /v1/health` needs no key.
+   `GET /v1/capacity` adds what background jobs may still use, each provider's free limit left and route warnings
+   (see "Capacity for agents" below); `GET /v1/health` needs no key.
 4. Watch it on **Activity**, filtered to the app.
 5. Optional: send `X-Hub-Job: <job>` to have Activity split the app's calls by job (also sent to the gateway as a
    tag), and `X-Hub-Cache-Ttl: <seconds>` to let the gateway reuse an identical answer (never on private models).
@@ -100,6 +101,37 @@ clean-up. Migration `0003_apps_routes_logs.sql`.
 
 Then `X-Hub-Job` and `X-Hub-Cache-Ttl` for apps, and **By job** on Activity, so AI Academy can move its calls here.
 Migration `0004_request_job.sql`. Live since 2026-12-21 21:19 UTC (migration applied to the remote database first).
+
+## Capacity for agents (added 2026-12-24)
+
+AI Academy's agent team runs around the clock on a fixed daily budget (per-team shares in the academy's Admin >
+Agent team). `GET /v1/capacity`, with the app's key, answers in one call what a run can still spend, so an agent can
+size its batch instead of finding out from a 429:
+
+```json
+{
+  "object": "hub.capacity", "day": "2026-12-24", "resets_at": "00:00 UTC",
+  "person": {"email": "...", "used": 40, "limit": 1000, "left": 960},
+  "app": {"id": "app_...", "name": "AI Academy", "used": 40, "limit": 500, "left": 460},
+  "background": {"share": 0.7, "stops_at": 350, "used_by_jobs_today": 3, "left": 310, "note": "..."},
+  "providers": [{"provider": "groq", "model": "openai/gpt-oss-20b", "routes": ["hub-fast", "..."],
+                 "paid_from": "free tier", "requests_today": 12, "requests_left": 88, "tokens_left": 190000,
+                 "used_share": 0.12}],
+  "analytics_error": null,
+  "routes": [{"route": "hub-private", "calls_24h": 20, "failed_24h": 0, "fell_back_24h": 0,
+              "failed_last_15_min": 0, "calls_last_15_min": 2}],
+  "warnings": []
+}
+```
+
+- `background.left` follows the same rule as background jobs: they pause once the person or app has used
+  `BACKGROUND_SHARE` of its daily limit, live calls included, so the rest stays for the tutor and help desk.
+- `providers` comes from Cloudflare's analytics for the whole account (every app), the same numbers as the Free
+  limits page. `paid_from: "credit"` marks providers that run on a credit that runs out (Cerebras's $5 trial,
+  Nebius's promo credit): routes still try them, but a big batch should not count on them. If the analytics call
+  fails, `providers` is empty and `analytics_error` says why; the rest still answers.
+- `routes` and `warnings` come from the dashboard's own call log for the last 24 hours, as on the Overview.
+- No prompt or answer text is read or returned.
 
 ## Testing
 
