@@ -10,7 +10,7 @@ import sys
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MODEL_NAMES = {"hub-fast", "hub-json", "hub-long", "hub-private", "hub-premium", "hub-embed"}
+MODEL_NAMES = {"hub-fast", "hub-json", "hub-long", "hub-private", "hub-premium", "hub-embed", "hub-tools", "hub-reason"}
 PAID_GROUPS = {"hub-premium"}
 # Providers whose own pages say they don't keep API inputs by default (docs/models.md).
 PRIVATE_PROVIDERS = {"groq", "cerebras", "ollama", "ollama_chat"}

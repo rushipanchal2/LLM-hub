@@ -111,6 +111,10 @@ export function fakeFetch(opts: { idToken?: string; analytics?: unknown; gateway
     if (url.endsWith("/graphql")) {
       return new Response(JSON.stringify(opts.analytics ?? { data: { viewer: { accounts: [{ aiGatewayRequestsAdaptiveGroups: [] }] } } }));
     }
+    if (url.includes("/ai/v1/embeddings")) {
+      const n = Array.isArray(body?.input) ? body.input.length : 1;
+      return new Response(JSON.stringify({ object: "list", data: Array.from({ length: n }, (_, i) => ({ object: "embedding", index: i, embedding: [0.1, 0.2, i] })), model: body?.model }));
+    }
     if (url.includes("/ai/v1/chat/completions")) {
       const status = opts.gatewayStatus ?? 200;
       if (status !== 200) return new Response(JSON.stringify({ error: { message: "provider said no" } }), { status });

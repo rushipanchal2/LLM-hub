@@ -171,11 +171,78 @@ model_list:
       model: anthropic/claude-sonnet-5
       api_key: os.environ/ANTHROPIC_API_KEY
 
-  # ---- hub-embed: embeddings (lesson search for the tutor, later) -------------------------------
+  # ---- hub-tools: agents' tool steps and checklists (small model with tool calling) -------------
+  # Granite 4.0 Micro (IBM, Apache 2.0, 131K context, tool calling) on Workers AI: shares the account's 10,000 free
+  # neurons a day (about 1,500 neurons per 1M tokens in, 10,000 per 1M out). Then Groq's small free models.
+  - model_name: hub-tools
+    litellm_params:
+      model: cloudflare/@cf/ibm-granite/granite-4.0-h-micro
+      api_key: os.environ/CLOUDFLARE_API_KEY
+      rpm: 20
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-tools
+    litellm_params:
+      model: groq/openai/gpt-oss-20b   # Groq free plan: 100 a day, 200K tokens a day (read 2026-12-24)
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-tools
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b   # Groq free plan: 100 a day, 200K tokens a day (read 2026-12-24)
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-tools
+    litellm_params:
+      model: cloudflare/@cf/meta/llama-3.1-8b-instruct-fp8-fast
+      api_key: os.environ/CLOUDFLARE_API_KEY
+      rpm: 20
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-reason: the hardest agent steps (planning, multi-step reasoning) ---------------------
+  # GLM-4.7-Flash (Z.ai, MIT, 131K context, tool calling, thinks by default) on Workers AI: about 5,500 neurons per 1M
+  # tokens in and 36,400 per 1M out of the account's 10,000 free a day, so roughly 100 to 250 calls a day. Send
+  # "chat_template_kwargs": {"enable_thinking": false} for a step that needs no thinking: about a third of the neurons.
+  - model_name: hub-reason
+    litellm_params:
+      model: cloudflare/@cf/zai-org/glm-4.7-flash
+      api_key: os.environ/CLOUDFLARE_API_KEY
+      rpm: 20
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-reason
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-reason
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+  - model_name: hub-reason
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b   # Groq free plan: 100 a day, 200K tokens a day (read 2026-12-24)
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 10
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # ---- hub-embed: embeddings (lesson search for the tutor) ---------------------------------------
+  # Qwen3 Embedding 0.6B (Alibaba, Apache 2.0, 1024 dimensions, 100+ languages) on Workers AI, about 1,100 neurons
+  # per 1M tokens of the account's 10,000 free a day. One model only: vectors from two models can't be mixed.
   - model_name: hub-embed
     litellm_params:
-      model: gemini/gemini-embedding-001
-      api_key: os.environ/GEMINI_API_KEY
+      model: cloudflare/@cf/qwen/qwen3-embedding-0.6b
+      api_key: os.environ/CLOUDFLARE_API_KEY
       input_cost_per_token: 0
       output_cost_per_token: 0
     model_info:

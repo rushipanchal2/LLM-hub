@@ -77,7 +77,7 @@ test("keys are shown once, stored only as a hash, and work on /v1 until revoked"
 
   const ff = fakeFetch();
   const models = await (await handle(req("/v1/models", { headers: { authorization: `Bearer ${key}` } }), env, ff.impl)).json();
-  assert.deepEqual(models.data.map((m: any) => m.id), ["hub-fast", "hub-json", "hub-long", "hub-private"]);
+  assert.deepEqual(models.data.map((m: any) => m.id), ["hub-embed", "hub-fast", "hub-json", "hub-long", "hub-reason", "hub-tools", "hub-private"]);
 
   const chat = await handle(
     req("/v1/chat/completions", {

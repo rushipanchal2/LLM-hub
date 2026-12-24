@@ -8,7 +8,7 @@
 gateways:
   llm-hub:
     description: AI Academy, the notification router, Autodev
-    routes: [hub-fast, hub-json, hub-long]
+    routes: [hub-fast, hub-json, hub-long, hub-tools, hub-reason]
     logs: true        # counts, tokens, errors and speed; the shared clients ask Cloudflare not to keep prompt text
     rpm: 120          # all apps on this gateway together; each provider's own free limit still applies
   llm-hub-private:
@@ -42,8 +42,9 @@ custom_providers:
 model_timeout_ms: 60000   # per provider try; the route then moves to the next provider
 model_retries: 1
 
-# hub-embed is not a route (routes are chat only): the shared clients call Gemini's embedding model through the
-# llm-hub gateway directly. hub-premium (paid Claude) is left out until an app needs it.
+# hub-embed is not a route (routes are chat only). Through the hub dashboard (/v1/embeddings) it is Qwen3 Embedding
+# 0.6B on Workers AI (config.yaml). The shared clients' gateway-only mode still calls Gemini's embedding model below
+# directly; its vectors are a different size, so an app keeps to one of the two. hub-premium is left out until needed.
 embed:
   provider: google-ai-studio
   model: gemini-embedding-001

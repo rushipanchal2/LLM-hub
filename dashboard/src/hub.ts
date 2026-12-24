@@ -7,7 +7,7 @@ import { capacity } from "./capacity.ts";
 import type { Env, Fetch } from "./env.ts";
 import type { App, Route, User } from "./db.ts";
 import { appUsageToday, listRoutes, logRefused, ownerOfKey, recordCall, usageToday } from "./db.ts";
-import { callGateway } from "./cloudflare.ts";
+import { EMBED_MODELS, callEmbeddings, callGateway } from "./cloudflare.ts";
 import { handleJobsApi } from "./jobs.ts";
 
 export const MAX_BODY_BYTES = 512 * 1024;
@@ -67,6 +67,7 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
   if (!allowed.includes(model)) {
     return refuse(403, "model_not_allowed", `Model "${model}" isn't open to ${app ? "this app" : "you"}. Ask for one of: ${allowed.join(", ") || "none"}.`);
   }
+  if (EMBED_MODELS[model]) return apiError(400, "bad_request", `"${model}" makes embeddings: send it to POST /v1/embeddings.`);
   if (!Array.isArray(body.messages) || body.messages.length === 0) return apiError(400, "bad_request", "messages must be a non-empty list.");
 
   const used = await usageToday(env.DB, user.email);
@@ -131,13 +132,95 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
   return { status: res.status, body: parsed, servedBy };
 }
 
+export const MAX_EMBED_INPUTS = 100;
+
+/** One embeddings call: the same model, limit and logging rules as chat, one call counted per request. Answers in
+ * OpenAI's shape: { object: "list", data: [{ index, embedding }], model, usage }. */
+export async function embed(env: Env, doFetch: Fetch, caller: Caller, body: Record<string, unknown>, routes?: Route[]): Promise<HubResult> {
+  const { user, app, keyId, source } = caller;
+  const job = caller.job ?? null;
+  const model = String(body.model ?? "hub-embed");
+  const all = routes ?? (await listRoutes(env.DB));
+  const allowed = modelsFor(env, all, user, app).filter((m) => EMBED_MODELS[m]);
+  const base = { email: user.email, app_id: app?.id ?? null, key_id: keyId, source, model: model.slice(0, 60), job };
+  const refuse = async (status: number, type: string, message: string): Promise<HubResult> => {
+    await logRefused(env.DB, { ...base, status, error: type });
+    logLine({ user: user.email, app: app?.id ?? null, job, model, status, error: type });
+    return apiError(status, type, message);
+  };
+  if (!allowed.includes(model)) {
+    return refuse(403, "model_not_allowed", `Embedding model "${model}" isn't open to ${app ? "this app" : "you"}. Ask for one of: ${allowed.join(", ") || "none"}.`);
+  }
+  const input = typeof body.input === "string" ? [body.input] : body.input;
+  if (!Array.isArray(input) || input.length === 0 || !input.every((t) => typeof t === "string" && t.length > 0)) {
+    return apiError(400, "bad_request", "input must be a text or a non-empty list of texts.");
+  }
+  if (input.length > MAX_EMBED_INPUTS) return apiError(400, "bad_request", `Send at most ${MAX_EMBED_INPUTS} texts in one call.`);
+
+  const used = await usageToday(env.DB, user.email);
+  if (used.requests >= user.daily_requests) {
+    return refuse(429, "daily_limit", `You've used your ${user.daily_requests} calls for today (UTC). It starts again at 00:00 UTC.`);
+  }
+  if (app) {
+    const appUsed = await appUsageToday(env.DB, app.id);
+    if (appUsed.requests >= app.daily_requests) {
+      return refuse(429, "app_daily_limit", `The app "${app.name}" has used its ${app.daily_requests} calls for today (UTC). It starts again at 00:00 UTC.`);
+    }
+  }
+
+  const target = EMBED_MODELS[model];
+  const started = Date.now();
+  const record = async (status: number, servedBy: string | null, tin: number, error: string | null) => {
+    const ms = Math.max(1, Date.now() - started);
+    await recordCall(env.DB, { ...base, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: 0, error, stream: false });
+    logLine({ user: user.email, app: app?.id ?? null, job, model, served_by: servedBy, status, ms, tokens_in: tin, error });
+  };
+  let res: Response | null;
+  try {
+    res = await callEmbeddings(env, doFetch, {
+      model: target.model,
+      input: input as string[],
+      email: user.email,
+      app: app?.id ?? null,
+      tags: job ? `dashboard-${source},${job}` : `dashboard-${source}`,
+    });
+  } catch {
+    await record(502, null, 0, "gateway_unreachable");
+    return apiError(502, "gateway_unreachable", "The hub's gateway didn't answer. Try again shortly.");
+  }
+  if (!res) return refuse(503, "not_configured", `The hub has no gateway token for "${model}" yet.`);
+  const text = await res.text();
+  let parsed: any;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = { error: { type: "gateway_error", message: text.slice(0, 300) } };
+  }
+  if (!res.ok) {
+    const errorType = String(parsed?.error?.type ?? parsed?.error?.code ?? parsed?.errors?.[0]?.code ?? `http_${res.status}`).slice(0, 40);
+    await record(res.status, null, 0, errorType);
+    return { status: res.status, body: parsed?.error ? parsed : { error: { type: errorType, message: text.slice(0, 300) } } };
+  }
+  // Workers AI gives no token count for embeddings; about four characters a token is close enough for the log.
+  const tokens = Number(parsed?.usage?.prompt_tokens ?? 0) || Math.ceil((input as string[]).join(" ").length / 4);
+  const data = (Array.isArray(parsed?.data) ? parsed.data : []).map((row: any, i: number) => ({ object: "embedding", index: row.index ?? i, embedding: row.embedding }));
+  await record(res.status, `${target.provider}/${target.model}`, tokens, null);
+  return {
+    status: 200,
+    body: { object: "list", data, model, usage: { prompt_tokens: tokens, total_tokens: tokens } },
+    servedBy: `${target.provider}/${target.model}`,
+  };
+}
+
 /** Which provider and model answered: the gateway names them in cf-aig-provider and cf-aig-model
  * ("groq" + "openai/gpt-oss-120b" -> "groq/openai/gpt-oss-120b"). Falls back to the model in the answer. */
 export function answeredBy(headers: Headers, parsed?: any): string | null {
   const provider = headers.get("cf-aig-provider");
   const model = headers.get("cf-aig-model");
   if (provider && model) return `${provider}/${model}`.slice(0, 80);
-  return typeof parsed?.model === "string" ? parsed.model.slice(0, 80) : null;
+  if (typeof parsed?.model !== "string") return null;
+  // Workers AI answers without the provider headers; its model names start with @cf/.
+  return (parsed.model.startsWith("@cf/") ? `workers-ai/${parsed.model}` : parsed.model).slice(0, 80);
 }
 
 function apiError(status: number, type: string, message: string): HubResult {
@@ -183,6 +266,19 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
   }
   if (path === "/v1/capacity" && request.method === "GET") return json(200, await capacity(env, doFetch, owner.user, owner.app));
   if (path === "/v1/jobs" || path.startsWith("/v1/jobs/")) return handleJobsApi(env, request, path, owner, routes);
+  if (path === "/v1/embeddings" && request.method === "POST") {
+    const raw = await request.text();
+    if (raw.length > MAX_BODY_BYTES) return json(413, { error: { type: "too_large", message: "Request body is over 512 KB." } });
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return json(400, { error: { type: "bad_request", message: "Body must be JSON." } });
+    }
+    const caller: Caller = { user: owner.user, app: owner.app, keyId: owner.keyId, source: "api", job: cleanJob(request.headers.get("x-hub-job")) };
+    const result = await embed(env, doFetch, caller, body, routes);
+    return json(result.status, result.body);
+  }
   if (path === "/v1/chat/completions" && request.method === "POST") {
     const length = Number(request.headers.get("content-length") ?? 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: { type: "too_large", message: "Request body is over 512 KB." } });
@@ -212,6 +308,6 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     return json(result.status, result.body);
   }
   return json(404, {
-    error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health, POST /v1/chat/completions and /v1/jobs (background jobs)." },
+    error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health, POST /v1/chat/completions, POST /v1/embeddings and /v1/jobs (background jobs)." },
   });
 }
