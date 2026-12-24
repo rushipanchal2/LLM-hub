@@ -7,6 +7,10 @@ export interface Env {
   // vars (wrangler.jsonc)
   HUB_GATEWAY: string; // llm-hub
   HUB_PRIVATE_GATEWAY: string; // llm-hub-private
+  BACKGROUND_SHARE?: string; // background jobs stop at this share of a person's or app's daily calls (default 0.7)
+
+  // bindings (optional): the queue that runs background jobs; without it the 10-minute cron runs them
+  JOBS_QUEUE?: Queue<{ call: string }>;
 
   // secrets
   CF_ACCOUNT_ID: string; // the Cloudflare account that holds the gateways

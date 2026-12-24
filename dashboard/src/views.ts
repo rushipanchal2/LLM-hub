@@ -4,6 +4,7 @@
 // paints) and /app.js (copy buttons, confirm prompts, theme toggle); both are same-origin, so the CSP stays strict.
 
 import type { ApiKey, AppRow, Activity, Group, Route, Usage, User } from "./db.ts";
+import type { Job, JobCall, JobStatus } from "./jobs.ts";
 import type { Health } from "./health.ts";
 import { NEBIUS_CREDIT_USD, WORKERS_AI_DAILY_NEURONS } from "./health.ts";
 import type { LimitRow } from "./limits.ts";
@@ -162,6 +163,8 @@ const ICONS: Record<string, Safe> = {
   moon: html`<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>`,
   menu: html`<path d="M4 12h16"/><path d="M4 18h16"/><path d="M4 6h16"/>`,
   hub: html`<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>`,
+  jobs: html`<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>`,
+  clock: html`<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`,
 };
 
 function icon(name: string, extra = ""): Safe {
@@ -183,7 +186,13 @@ const NAV: { label: string; admin?: boolean; items: [string, string, string][] }
       ["/connect", "connect", "Connect"],
     ],
   },
-  { label: "Watch", items: [["/activity", "activity", "Activity"]] },
+  {
+    label: "Watch",
+    items: [
+      ["/activity", "activity", "Activity"],
+      ["/jobs", "jobs", "Jobs"],
+    ],
+  },
   {
     label: "Admin",
     admin: true,
@@ -935,4 +944,138 @@ export function statusPage(admin: User, checks: Check[], ranLive: boolean): stri
 
 export function notFoundPage(user: User | null): string {
   return page("Not found", user, "", html`<div class="card stack"><h1 style="margin:0">Not found</h1><p style="margin:0"><a href="/">Back to the overview</a></p></div>`);
+}
+
+// ---------------------------------------------------------------- background jobs
+
+const JOB_TONE: Record<JobStatus, string> = { queued: "", running: "p", done: "ok", failed: "bad", cancelled: "warn" };
+const JOB_WORD: Record<JobStatus, string> = { queued: "waiting", running: "running", done: "done", failed: "failed", cancelled: "cancelled" };
+
+function jobBadge(status: JobStatus): Safe {
+  return html`<span class="badge ${JOB_TONE[status]}">${JOB_WORD[status]}</span>`;
+}
+
+function jobOpen(j: Job): boolean {
+  return j.status === "queued" || j.status === "running";
+}
+
+function progress(j: Job): Safe {
+  const share = j.total ? (j.done + j.failed) / j.total : 0;
+  const pct = Math.round(share * 100);
+  return html`<div class="meter" title="${pct}% finished"><i class="${j.failed ? "warn" : ""}" style="width:${Math.max(pct, 2)}%"></i></div>
+    <span class="small muted">${n(j.done)} of ${n(j.total)} done${j.failed ? html` · <span style="color:var(--danger)">${n(j.failed)} failed</span>` : ""}</span>`;
+}
+
+export type JobsView = {
+  user: User;
+  jobs: Job[];
+  appNames: Record<string, string>;
+  everyone: boolean;
+  queue: boolean;
+  share: number;
+  origin: string;
+  message?: Flash;
+};
+
+export function jobsPage(v: JobsView): string {
+  const { user, jobs } = v;
+  const open = jobs.filter(jobOpen);
+  const waiting = open.reduce((a, j) => a + Math.max(0, j.total - j.done - j.failed), 0);
+  const doneCalls = jobs.reduce((a, j) => a + j.done, 0);
+  const failedCalls = jobs.reduce((a, j) => a + j.failed, 0);
+  const example = `curl -s ${v.origin}/v1/jobs \\
+  -H "Authorization: Bearer $HUB_KEY" -H "Content-Type: application/json" \\
+  -d '{"name": "summarise", "model": "hub-json",
+       "params": {"max_tokens": 800, "response_format": {"type": "json_object"}},
+       "calls": [{"ref": "news-42", "messages": [{"role": "user", "content": "Summarise: ..."}]}]}'
+
+# later (same key): progress, and each answer once it has run
+curl -s ${v.origin}/v1/jobs/JOB_ID -H "Authorization: Bearer $HUB_KEY"`;
+  return page(
+    "Jobs",
+    user,
+    "jobs",
+    html`${head(
+      "Background jobs",
+      "Apps hand the hub a batch of calls and collect the answers later, so a GitHub job doesn't sit waiting on free-tier limits. Live calls always come first.",
+      user.role === "admin" ? html`<div class="tabs"><a href="/jobs" class="${v.everyone ? "" : "on"}">Mine</a><a href="/jobs?all=1" class="${v.everyone ? "on" : ""}">Everyone's</a></div>` : "",
+    )}
+    ${flashBox(v.message)}
+    <div class="grid">
+      ${stat("jobs", n(open.length), "jobs waiting or running")}
+      ${stat("clock", n(waiting), "calls still to run")}
+      ${stat("zap", n(doneCalls), "calls answered (jobs below)")}
+      ${stat("alert", n(failedCalls), "calls that failed")}
+    </div>
+    <div class="card small muted">
+      ${v.queue ? html`Calls run from the hub's queue, one at a time, as soon as they're sent.` : html`Calls run every 10 minutes (the hub's queue isn't set up yet; docs/jobs.md, step 1).`}
+      Background calls stop once a person or app has used ${Math.round(v.share * 100)}% of today's calls, so the tutor and other live features keep the rest; they carry on after 00:00 UTC.
+      Calls that hit a rate limit wait and try again (up to 5 tries). Answers are kept for a day after a job ends, and <code>hub-private</code> can't be used here.
+    </div>
+    <section><h2>${jobs.length ? `${jobs.length} recent ${jobs.length === 1 ? "job" : "jobs"}` : "No jobs yet"}</h2>
+    ${
+      jobs.length
+        ? html`<div class="card flush scroll"><table>
+            <thead><tr><th>Job</th><th>App</th><th>Model</th><th style="min-width:180px">Progress</th><th>State</th><th class="r">Sent</th><th></th></tr></thead>
+            <tbody>${jobs.map(
+              (j) => html`<tr>
+                <td><a href="/jobs/${j.id}"><b>${j.name ?? "job"}</b></a><div class="small muted"><code>${j.id}</code>${v.everyone ? html` · ${j.email}` : ""}</div></td>
+                <td class="small">${j.app_id ? (v.appNames[j.app_id] ?? j.app_id) : html`<span class="muted">personal key</span>`}</td>
+                <td><code>${j.model}</code></td>
+                <td>${progress(j)}</td>
+                <td>${jobBadge(j.status)}</td>
+                <td class="r small muted">${when(j.created_at)}</td>
+                <td class="r">${jobOpen(j) ? html`<form method="post" action="/jobs/cancel" class="inline" data-confirm="Cancel this job? Calls that haven't started are dropped."><input type="hidden" name="id" value="${j.id}"><button class="danger sm">Cancel</button></form>` : ""}</td>
+              </tr>`,
+            )}</tbody></table></div>`
+        : html`<div class="card muted">When an app sends a job to <code>/v1/jobs</code>, it shows here with its progress.</div>`
+    }</section>
+    <section><h2>Send a job</h2><div class="card stack">
+      <p class="small muted" style="margin:0">Use an app key from <a href="/apps">Apps</a>. Up to 100 calls a job, all on one route; <code>ref</code> is your own id for each call and comes back with its answer.</p>
+      ${codebox("job-example", example)}
+    </div></section>`,
+  );
+}
+
+export function jobPage(user: User, job: Job, calls: JobCall[], appName: string | null, message?: Flash): string {
+  const timed = calls.filter((c) => c.ms);
+  const avg = timed.length ? timed.reduce((a, c) => a + (c.ms ?? 0), 0) / timed.length : null;
+  return page(
+    job.name ?? "Job",
+    user,
+    "jobs",
+    html`${head(
+      job.name ?? "Job",
+      html`<code>${job.id}</code> · <code>${job.model}</code> · ${appName ?? "personal key"}${user.email !== job.email ? html` · ${job.email}` : ""} · sent ${when(job.created_at)}`,
+      html`<div class="row"><a class="btn outline" href="/jobs/${job.id}">Refresh</a>${
+        jobOpen(job)
+          ? html`<form method="post" action="/jobs/cancel" class="inline" data-confirm="Cancel this job? Calls that haven't started are dropped."><input type="hidden" name="id" value="${job.id}"><button class="danger">Cancel job</button></form>`
+          : ""
+      }</div>`,
+    )}
+    ${flashBox(message)}
+    <div class="grid">
+      ${stat("jobs", `${n(job.done)} / ${n(job.total)}`, "calls answered", progress(job))}
+      ${stat("alert", n(job.failed), "calls failed")}
+      ${stat("zap", ms(avg), "average time a call")}
+      ${stat("coins", n(job.tokens_in + job.tokens_out), "tokens in and out")}
+    </div>
+    <p class="small muted" style="margin:0">${jobBadge(job.status)} The answers go only to the app, through the API. ${
+      jobOpen(job) ? html`They're deleted a day after the job ends, or ${when(job.expires_at)} if it never does.` : html`They're deleted ${when(job.expires_at)}, or sooner if the app deletes the job.`
+    }</p>
+    <div class="card flush scroll"><table>
+      <thead><tr><th class="r">#</th><th>Ref</th><th>State</th><th class="r">Tries</th><th class="r">Time</th><th class="r">Tokens</th><th>Answered by</th><th>Note</th></tr></thead>
+      <tbody>${calls.map(
+        (c) => html`<tr>
+          <td class="r muted">${c.pos + 1}</td>
+          <td class="small">${c.ref ?? html`<span class="muted">–</span>`}</td>
+          <td>${jobBadge(c.status)}</td>
+          <td class="r">${c.attempts}</td>
+          <td class="r">${ms(c.ms)}</td>
+          <td class="r">${c.tokens_in + c.tokens_out ? n(c.tokens_in + c.tokens_out) : "–"}</td>
+          <td class="small">${c.served_by ?? ""}</td>
+          <td class="small muted">${c.status === "queued" && c.error ? html`${c.error}; next try ${when(c.next_try_at)}` : c.status === "done" ? "" : (c.error ?? "")}</td>
+        </tr>`,
+      )}</tbody></table></div>`,
+  );
 }

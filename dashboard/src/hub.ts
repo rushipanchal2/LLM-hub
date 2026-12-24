@@ -7,8 +7,9 @@ import type { Env, Fetch } from "./env.ts";
 import type { App, Route, User } from "./db.ts";
 import { appUsageToday, listRoutes, logRefused, ownerOfKey, recordCall, usageToday } from "./db.ts";
 import { callGateway } from "./cloudflare.ts";
+import { handleJobsApi } from "./jobs.ts";
 
-const MAX_BODY_BYTES = 512 * 1024;
+export const MAX_BODY_BYTES = 512 * 1024;
 
 /** Routes this person (and app, if any) may call: enabled, private ones only with private access and a private token,
  * and for an app limited to some models, only those. */
@@ -25,7 +26,7 @@ export type Caller = {
   user: User;
   app: App | null;
   keyId: string | null;
-  source: "api" | "playground" | "selfcheck";
+  source: "api" | "playground" | "selfcheck" | "job";
   /** What the call is for, as the app names it (X-Hub-Job), e.g. "course-draft". Logged and sent as gateway tags. */
   job?: string | null;
   /** Seconds the gateway may keep and reuse the answer (X-Hub-Cache-Ttl). Never on private routes. */
@@ -43,7 +44,7 @@ export function cleanCacheTtl(value: string | null): number | null {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? Math.min(n, 86_400) : null;
 }
-export type HubResult = { status: number; body: unknown; stream?: ReadableStream | null; headers?: Headers };
+export type HubResult = { status: number; body: unknown; stream?: ReadableStream | null; headers?: Headers; servedBy?: string | null };
 
 function logLine(fields: Record<string, unknown>) {
   console.log(JSON.stringify({ evt: "hub.call", ...fields }));
@@ -118,14 +119,15 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
     parsed = { error: { type: "gateway_error", message: text.slice(0, 300) } };
   }
   const errorType = res.ok ? null : String(parsed?.error?.type ?? parsed?.error?.code ?? `http_${res.status}`).slice(0, 40);
+  const servedBy = res.ok ? answeredBy(res.headers, parsed) : null;
   await record(
     res.status,
-    res.ok ? answeredBy(res.headers, parsed) : null,
+    servedBy,
     Number(parsed?.usage?.prompt_tokens ?? 0) || 0,
     Number(parsed?.usage?.completion_tokens ?? 0) || 0,
     errorType,
   );
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, servedBy };
 }
 
 /** Which provider and model answered: the gateway names them in cf-aig-provider and cf-aig-model
@@ -178,6 +180,7 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     }
     return json(200, out);
   }
+  if (path === "/v1/jobs" || path.startsWith("/v1/jobs/")) return handleJobsApi(env, request, path, owner, routes);
   if (path === "/v1/chat/completions" && request.method === "POST") {
     const length = Number(request.headers.get("content-length") ?? 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: { type: "too_large", message: "Request body is over 512 KB." } });
@@ -207,6 +210,6 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     return json(result.status, result.body);
   }
   return json(404, {
-    error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health and POST /v1/chat/completions." },
+    error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health, POST /v1/chat/completions and /v1/jobs (background jobs)." },
   });
 }

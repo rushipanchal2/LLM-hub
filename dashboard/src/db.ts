@@ -383,7 +383,7 @@ export type CallRecord = {
   email: string;
   app_id: string | null;
   key_id: string | null;
-  source: "api" | "playground" | "selfcheck";
+  source: "api" | "playground" | "selfcheck" | "job";
   model: string;
   served_by: string | null;
   status: number;
