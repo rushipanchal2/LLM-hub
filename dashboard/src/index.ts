@@ -39,6 +39,8 @@ import { chat, handleApi, modelsFor } from "./hub.ts";
 import { DEFAULT_LIMITS, countByModel, limitRows, parseLimit, withOverrides } from "./limits.ts";
 import type { Counted } from "./limits.ts";
 import { normalizeEmail } from "./util.ts";
+import { PROVIDERS, keyGateways, keyStatus, saveKey, summarizeProviders, type KeyStatus } from "./providers.ts";
+import { audit } from "./db.ts";
 import { backgroundShare, cancelJob, consume, getJob, jobCalls, listJobs, sweep } from "./jobs.ts";
 import type { ActivityView, Check, Flash } from "./views.ts";
 import {
@@ -53,6 +55,8 @@ import {
   keysPage,
   limitsPage,
   lockedPage,
+  providerPage,
+  providersPage,
   notFoundPage,
   overviewPage,
   playgroundPage,
@@ -107,6 +111,12 @@ const MESSAGES: Record<string, Flash> = {
   "route-saved": { text: "Saved." },
   "provider-added": { text: "Provider added. It shows on the Overview with today's usage." },
   "provider-bad": { text: "A provider needs a name and a model, and the console address must start with https://.", bad: true },
+  "key-saved": { text: "Key stored in Cloudflare for that gateway. The hub never keeps or shows it." },
+  "key-replaced": { text: "Key replaced in Cloudflare. Calls use the new key from now on." },
+  "key-no-token": { text: "The gateway token (CF_GATEWAY_TOKEN) isn't set, so keys can't be stored from here yet. See Setup.", bad: true },
+  "key-refused": { text: "Cloudflare refused: the gateway token needs AI Gateway Edit and Secrets Store Edit to store keys. Nothing changed.", bad: true },
+  "key-failed": { text: "Cloudflare didn't store the key. Nothing changed; try again, or store it in Cloudflare's AI Gateway page.", bad: true },
+  "key-bad": { text: "Paste the whole key (8 to 400 characters, no spaces) and pick a gateway.", bad: true },
   "job-cancelled": { text: "Job cancelled. Calls that hadn't started won't run." },
   "job-missing": { text: "That job isn't yours, or doesn't exist any more (answers are kept a day).", bad: true },
 };
@@ -158,6 +168,25 @@ async function usageToday2(env: Env, doFetch: Fetch): Promise<{ today: Map<strin
   } catch (e) {
     return { today: new Map(), lastMinute: new Map(), error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+function keyNote(k: KeyStatus): string | null {
+  if (k.known) return null;
+  if (k.reason === "no-token") return "Key status isn't shown yet: add a Cloudflare API token with AI Gateway Read as the CF_GATEWAY_TOKEN secret (Setup). Add AI Gateway Edit and Secrets Store Edit to it to store or replace keys from these pages.";
+  if (k.reason === "refused") return "Cloudflare refused the gateway token (CF_GATEWAY_TOKEN): it needs AI Gateway Read. See Setup.";
+  return "Cloudflare didn't answer the key status request just now. Reload to try again.";
+}
+
+async function providersView(env: Env, doFetch: Fetch) {
+  const [usage, keys, overrides, rows] = await Promise.all([
+    usageToday2(env, doFetch),
+    keyStatus(env, doFetch).catch((): KeyStatus => ({ known: false, reason: "failed" })),
+    listLimitOverrides(env.DB),
+    healthRows(env.DB, new Date(Date.now() - 86_400_000).toISOString()),
+  ]);
+  const limits = limitRows(withOverrides(DEFAULT_LIMITS, overrides), usage.today, usage.lastMinute);
+  const health = summarize(rows, new Date(), usage.error ? null : limits);
+  return { providers: summarizeProviders({ limits, health: health.providers, keys, neuronsToday: health.neuronsToday }), keys, analyticsError: usage.error };
 }
 
 async function overview(env: Env, doFetch: Fetch, user: User, routes: Route[]): Promise<Response> {
@@ -272,6 +301,13 @@ async function status(env: Env, doFetch: Fetch, user: User, live: boolean): Prom
       detail: has(env.CF_ANALYTICS_TOKEN)
         ? "Set. The overview reads today's usage with it."
         : "Missing. In Cloudflare: My Profile > API Tokens > Create Custom Token with Account > Account Analytics > Read, then add it as a Secret named CF_ANALYTICS_TOKEN.",
+    },
+    {
+      name: "Provider keys token (CF_GATEWAY_TOKEN)",
+      state: has(env.CF_GATEWAY_TOKEN) ? "ok" : "warn",
+      detail: has(env.CF_GATEWAY_TOKEN)
+        ? "Set. The Providers page reads which keys are stored, and can store or replace a key if the token allows it."
+        : "Optional. In Cloudflare: My Profile > API Tokens > Create Custom Token with Account > AI Gateway > Read (add AI Gateway Edit and Account > Secrets Store > Edit to manage keys from the Providers page), then add it to this Worker as a Secret named CF_GATEWAY_TOKEN.",
     },
     {
       name: "Private gateway token (HUB_PRIVATE_TOKEN)",
@@ -463,7 +499,7 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   }
 
   // Admins only from here.
-  const adminPaths = ["/users", "/limits", "/status"];
+  const adminPaths = ["/users", "/limits", "/status", "/providers"];
   if (adminPaths.some((p) => path === p || path.startsWith(`${p}/`))) {
     if (user.role !== "admin") return htmlResponse(signInPage("Only admins can open that page."), 403);
   }
@@ -498,6 +534,32 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
     return redirect("/users?m=keys-revoked");
   }
 
+  if (path === "/providers" && request.method === "GET") {
+    const v = await providersView(env, doFetch);
+    return htmlResponse(providersPage(user, v.providers, { analyticsError: v.analyticsError, keyNote: keyNote(v.keys) }, flashFrom(url)));
+  }
+  const provMatch = /^\/providers\/([a-z0-9._-]+)(\/key)?$/.exec(path);
+  if (provMatch) {
+    const slug = provMatch[1]!;
+    if (provMatch[2] && request.method === "POST") {
+      const form = await request.formData();
+      const gateway = String(form.get("gateway") ?? "");
+      const secret = String(form.get("secret") ?? "").trim();
+      const known = PROVIDERS.some((p) => p.slug === slug && p.needsKey);
+      if (!known || !keyGateways(env, slug).includes(gateway) || secret.length < 8 || secret.length > 400 || /\s/.test(secret)) {
+        return redirect(`/providers/${slug}?m=key-bad`);
+      }
+      const outcome = await saveKey(env, doFetch, gateway, slug, secret);
+      if (outcome === "saved" || outcome === "replaced") await audit(env.DB, user.email, `provider-key-${outcome}`, `${slug} on ${gateway}`);
+      return redirect(`/providers/${slug}?m=key-${outcome}`);
+    }
+    if (!provMatch[2] && request.method === "GET") {
+      const v = await providersView(env, doFetch);
+      const p = v.providers.find((x) => x.slug === slug);
+      if (!p) return htmlResponse(notFoundPage(user), 404);
+      return htmlResponse(providerPage(user, p, { gateways: keyGateways(env, slug), canWrite: v.keys.known, keyNote: keyNote(v.keys) }, flashFrom(url)));
+    }
+  }
   if (path === "/limits" && request.method === "GET") {
     const rows = limitRows(withOverrides(DEFAULT_LIMITS, await listLimitOverrides(env.DB)), new Map(), new Map());
     return htmlResponse(limitsPage(user, routes, rows, flashFrom(url)));
@@ -521,7 +583,8 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
       tpd: parseLimit(form.get("tpd")),
       note: String(form.get("note") ?? "").trim().slice(0, 200) || null,
     });
-    return redirect("/limits?m=limit-saved");
+    const back = String(form.get("back") ?? "");
+    return redirect(/^\/providers\/[a-z0-9._-]+$/.test(back) ? `${back}?m=limit-saved` : "/limits?m=limit-saved");
   }
   if (path === "/limits/add" && request.method === "POST") {
     const form = await request.formData();

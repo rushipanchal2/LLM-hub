@@ -93,7 +93,7 @@ export function req(path: string, init: RequestInit & { cookie?: string; form?: 
 export type Seen = { url: string; init: RequestInit; body: any };
 
 /** A fetch that answers like Cloudflare's gateway and analytics, and Google's token endpoint, and records calls. */
-export function fakeFetch(opts: { idToken?: string; analytics?: unknown; gatewayStatus?: number } = {}) {
+export function fakeFetch(opts: { idToken?: string; analytics?: unknown; gatewayStatus?: number; providerConfigs?: Record<string, any[]>; configStatus?: number } = {}) {
   const seen: Seen[] = [];
   const impl = async (input: any, init: RequestInit = {}) => {
     const url = String(input);
@@ -110,6 +110,12 @@ export function fakeFetch(opts: { idToken?: string; analytics?: unknown; gateway
     }
     if (url.endsWith("/graphql")) {
       return new Response(JSON.stringify(opts.analytics ?? { data: { viewer: { accounts: [{ aiGatewayRequestsAdaptiveGroups: [] }] } } }));
+    }
+    const pc = /\/ai-gateway\/gateways\/([^/]+)\/provider_configs(\/[^?]+)?/.exec(url);
+    if (pc) {
+      if (opts.configStatus) return new Response(JSON.stringify({ success: false }), { status: opts.configStatus });
+      if ((init.method ?? "GET") === "GET") return new Response(JSON.stringify({ success: true, result: opts.providerConfigs?.[pc[1]!] ?? [] }));
+      return new Response(JSON.stringify({ success: true, result: { id: "new" } }));
     }
     if (url.includes("/ai/v1/embeddings")) {
       const n = Array.isArray(body?.input) ? body.input.length : 1;

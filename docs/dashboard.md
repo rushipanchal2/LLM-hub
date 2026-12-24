@@ -133,6 +133,36 @@ size its batch instead of finding out from a 429:
 - `routes` and `warnings` come from the dashboard's own call log for the last 24 hours, as on the Overview.
 - No prompt or answer text is read or returned.
 
+## Providers page (added 2026-12-24)
+
+Rishi, 2026-12-24: "i want all llms services can be managed through llm service providers ... i want to manage all my
+llms though this hub". **Admin > Providers** has one card per provider (Groq, Google Gemini, Cloudflare Workers AI,
+Cerebras, Nebius, and the own Oracle server once it runs), each with a status line, calls and tokens today, a meter
+for the most-used model's share of its free daily limit, the number of hub models that use it, and whether a key is
+stored. Opening a card shows:
+
+- **Connection:** which gateways hold a key for it, Cloudflare's dates for when the key changed and was last used,
+  and a form to store or replace the key. The key goes straight to Cloudflare's Secrets Store for that gateway through
+  Cloudflare's API; the dashboard never stores, logs or shows it (the audit log records only "provider key replaced,
+  groq on llm-hub"). Only the last four characters of Cloudflare's own masked preview are shown.
+- **Hub models that use it:** each route and the provider's place in it (first choice, or try 3 of 8). This is a copy
+  of the routes `scripts/cloudflare_gateway.py` makes; `tests/test_cloudflare_routes.py` fails if the two differ.
+- **Free limits and use today:** the same limit rows as **Models & limits** (renamed from Platforms), editable here.
+
+Tiles show the provider's initials in a colour, not its logo.
+
+Key status and key changes need one more token, `CF_GATEWAY_TOKEN`. Without it the page still shows usage, routes and
+limits, and says what to add.
+
+1. Open https://dash.cloudflare.com/profile/api-tokens and choose **Create Token**, then **Create Custom Token**.
+2. Add the permissions **Account > AI Gateway > Read**. To store or replace keys from the Providers page, also add
+   **Account > AI Gateway > Edit** and **Account > Secrets Store > Edit**. Limit it to the sagebold99 account.
+3. Open https://dash.cloudflare.com/c9c7b53bbfc274af5555177b5fb937ae/workers/services/view/llm-hub-dashboard/production/settings
+   and under **Variables and Secrets** add a **Secret** named `CF_GATEWAY_TOKEN` with the token.
+
+Turning a provider off in the routes, and adding the Oracle server as a provider, are not on the page yet: routes
+change in the repo (cloudflare.yaml) and are applied with `scripts/cloudflare_gateway.py`.
+
 ## Testing
 
 - `npm test`: 42 tests on Node 22's runner, with Node's built-in SQLite playing D1.
@@ -223,6 +253,7 @@ In [Google Cloud console](https://console.cloud.google.com), signed in as sagebo
 | `CF_ANALYTICS_TOKEN` | token from 3.2 |
 | `HUB_TOKEN` | `dashboard` token on llm-hub, from 3.1 (set 2026-12-22 as plain text: switch it to type Secret) |
 | `HUB_PRIVATE_TOKEN` | optional: `dashboard` token on llm-hub-private |
+| `CF_GATEWAY_TOKEN` | optional: token for the Providers page (see "Providers page" below) |
 
 Saving a secret redeploys the Worker. Open the address, sign in with an `ADMIN_EMAILS` account, and add people on
 **Users**. Tell them the address yourself: the dashboard sends no email.

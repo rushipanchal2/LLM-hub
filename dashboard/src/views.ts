@@ -8,6 +8,7 @@ import type { Job, JobCall, JobStatus } from "./jobs.ts";
 import type { Health } from "./health.ts";
 import { NEBIUS_CREDIT_USD, WORKERS_AI_DAILY_NEURONS } from "./health.ts";
 import type { LimitRow } from "./limits.ts";
+import type { ProviderSummary } from "./providers.ts";
 import { formatNumber as n, html, Safe } from "./util.ts";
 
 export const CSS = `
@@ -70,6 +71,14 @@ td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .badge.bad{background:color-mix(in oklch,var(--danger) 15%,transparent);color:var(--danger)}
 .badge.ok{background:color-mix(in oklch,var(--ok) 15%,transparent);color:var(--ok)}
 .badge.warn{background:color-mix(in oklch,var(--warn) 20%,transparent);color:color-mix(in oklch,var(--warn) 60%,var(--fg))}
+.pgrid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.pcard{display:flex;flex-direction:column;gap:.85rem;color:var(--fg);transition:border-color .15s,transform .15s}.pcard:hover{border-color:var(--primary);text-decoration:none;transform:translateY(-1px)}
+.ptop{display:flex;gap:.8rem;align-items:center}.ptop b{display:block;font-size:15px;font-weight:600}
+.ptile{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:12px;font-weight:700;font-size:15px;letter-spacing:-.02em;color:oklch(0.99 0 0);background:linear-gradient(135deg,oklch(0.62 0.17 var(--h)),oklch(0.48 0.17 calc(var(--h) + 25)))}
+.ptile.lg{width:56px;height:56px;border-radius:14px;font-size:19px}
+.pstate{display:inline-flex;align-items:center;gap:.4rem;font-size:12.5px;color:var(--muted-fg)}
+.pnums{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}.pnums b{display:block;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}.pnums span{font-size:11.5px;color:var(--muted-fg)}
+.chips{display:flex;flex-wrap:wrap;gap:.3rem}.pstate .dot{margin:0;width:8px;height:8px}
 .flash{border-radius:12px;padding:.8rem 1rem;background:color-mix(in oklch,var(--primary) 8%,transparent);border:1px solid color-mix(in oklch,var(--primary) 25%,transparent)}
 .flash.bad{background:color-mix(in oklch,var(--danger) 8%,transparent);border-color:color-mix(in oklch,var(--danger) 30%,transparent)}
 form.inline{display:inline}.row{display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end}
@@ -165,6 +174,8 @@ const ICONS: Record<string, Safe> = {
   hub: html`<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>`,
   jobs: html`<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>`,
   clock: html`<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`,
+  providers: html`<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>`,
+  key: html`<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>`,
 };
 
 function icon(name: string, extra = ""): Safe {
@@ -197,8 +208,9 @@ const NAV: { label: string; admin?: boolean; items: [string, string, string][] }
     label: "Admin",
     admin: true,
     items: [
+      ["/providers", "providers", "Providers"],
       ["/users", "users", "Users"],
-      ["/limits", "platforms", "Platforms"],
+      ["/limits", "platforms", "Models & limits"],
       ["/status", "status", "Setup"],
     ],
   },
@@ -923,6 +935,148 @@ export function limitsPage(admin: User, routes: Route[], rows: LimitRow[], messa
         <button>Add provider</button>
       </form>
     </div>
+    </section>`,
+  );
+}
+
+// ---------------------------------------------------------------- providers
+
+const KIND_BADGE: Record<string, Safe> = {
+  free: html`<span class="badge ok">free tier</span>`,
+  credit: html`<span class="badge warn">paid from credit</span>`,
+  account: html`<span class="badge p">same Cloudflare account</span>`,
+  planned: html`<span class="badge">planned</span>`,
+};
+
+function stateDot(state: string): Safe {
+  const tone = state === "working" ? "ok" : state === "failing" || state === "no-key" ? "bad" : state === "near-limit" ? "warn" : "";
+  return html`<span class="dot ${tone}"></span>`;
+}
+
+function tile(p: { mark: string; hue: number }, lg = false): Safe {
+  return html`<span class="ptile ${lg ? "lg" : ""}" style="--h:${p.hue}" aria-hidden="true">${p.mark}</span>`;
+}
+
+function keyLine(p: ProviderSummary): Safe {
+  if (!p.needsKey) return html`<span class="small muted">${p.kind === "planned" ? "No key needed until it runs" : "No key needed"}</span>`;
+  if (p.keys === null) return html`<span class="small muted">Key status needs the gateway token (Setup)</span>`;
+  if (!p.keys.length) return html`<span class="small" style="color:var(--danger)">No key stored</span>`;
+  return html`<span class="small muted">${icon("key")} Key ${p.keys[0]!.preview ?? "stored"} · ${p.keys.length === 1 ? "1 gateway" : `${p.keys.length} gateways`}</span>`;
+}
+
+export function providersPage(admin: User, providers: ProviderSummary[], opts: { analyticsError: string | null; keyNote: string | null }, message?: Flash): string {
+  const live = providers.filter((p) => p.kind !== "planned");
+  const working = live.filter((p) => p.state === "working" || p.state === "near-limit").length;
+  const calls = live.reduce((a, p) => a + p.requestsToday, 0);
+  const missing = live.filter((p) => p.state === "no-key").length;
+  return page(
+    "Providers",
+    admin,
+    "providers",
+    html`${head("Providers", "Every LLM provider behind the hub: its connection, what it served today against its free limit, and which hub models use it. Open one to manage it.")}
+    ${flashBox(message)}
+    <div class="grid">
+      ${stat("providers", `${working} of ${live.length}`, "providers answered today")}
+      ${stat("activity", n(calls), "provider calls today (both gateways)")}
+      ${stat("key", missing ? String(missing) : "0", missing ? "providers with no key stored" : "providers missing a key")}
+    </div>
+    ${opts.analyticsError ? html`<div class="flash bad">Usage numbers are missing: ${opts.analyticsError}.</div>` : ""}
+    ${opts.keyNote ? html`<div class="card small muted">${opts.keyNote}</div>` : ""}
+    <section><div class="pgrid">${providers.map(
+      (p) => html`<a class="card pcard" href="/providers/${p.slug}">
+        <div class="ptop">${tile(p)}<div style="min-width:0"><b class="trunc">${p.name}</b><span class="pstate">${stateDot(p.state)}${p.stateText}</span></div></div>
+        <div>${KIND_BADGE[p.kind]}</div>
+        <div class="pnums">
+          <div><b>${n(p.requestsToday)}</b><span>calls today</span></div>
+          <div><b>${p.slug === "workers-ai" ? n(Math.round(p.neuronsToday ?? 0)) : n(p.tokensToday)}</b><span>${p.slug === "workers-ai" ? "neurons today" : "tokens today"}</span></div>
+          <div><b>${n(p.routes.length)}</b><span>hub models</span></div>
+        </div>
+        <div>${p.kind === "planned" ? html`<span class="small muted">No usage until it runs</span>` : meter(p.usedShare)}</div>
+        ${keyLine(p)}
+      </a>`,
+    )}</div></section>
+    <p class="small muted">Tiles show each provider's initials, not its logo. Usage comes from Cloudflare's analytics, which samples counts, so small differences from the providers' own pages are normal.</p>`,
+  );
+}
+
+export function providerPage(admin: User, p: ProviderSummary, opts: { gateways: string[]; canWrite: boolean; keyNote: string | null }, message?: Flash): string {
+  return page(
+    p.name,
+    admin,
+    "providers",
+    html`<p class="small"><a href="/providers">← All providers</a></p>
+    <div class="split head"><div class="ptop">${tile(p, true)}<div><h1>${p.name}</h1><p>${p.about}</p></div></div>
+      <div class="row">${KIND_BADGE[p.kind]}<span class="pstate">${stateDot(p.state)}${p.stateText}</span></div></div>
+    ${flashBox(message)}
+    <div class="grid">
+      ${stat("activity", n(p.requestsToday), "calls today, both gateways")}
+      ${p.slug === "workers-ai" ? stat("coins", `${n(Math.round(p.neuronsToday ?? 0))} / 10,000`, "neurons today (estimated, resets 00:00 UTC)") : stat("coins", n(p.tokensToday), "tokens today")}
+      ${stat("alert", n(p.errorsToday), "failed calls today")}
+      ${stat("clock", p.health?.p95Ms ? `${Math.round(p.health.p95Ms)} ms` : "–", "slowest 5% of answers, last 24 h")}
+    </div>
+
+    <section><h2>Connection</h2><div class="card stack">
+      ${
+        !p.needsKey
+          ? html`<p style="margin:0">${p.kind === "planned" ? "Nothing to connect yet. Once the server runs, it is added to the gateway as a custom provider and shows here." : "Runs on the hub's own Cloudflare account, so there is no key to store or rotate."}</p>`
+          : p.keys === null
+            ? html`<p style="margin:0" class="muted">${opts.keyNote ?? "Key status can't be read."}</p>`
+            : p.keys.length
+              ? html`<div class="card flush scroll"><table><thead><tr><th>Gateway</th><th>Key</th><th>Changed</th><th>Last used</th></tr></thead><tbody>${p.keys.map(
+                  (k) => html`<tr><td><code>${k.gateway}</code></td><td>${k.preview ?? "stored"}</td><td class="small">${k.modified ?? "–"}</td><td class="small">${k.lastUsed ?? "never"}</td></tr>`,
+                )}</tbody></table></div>`
+              : html`<p style="margin:0;color:var(--danger)">No key is stored for ${p.name}, so every hub model skips it and goes to its next provider.</p>`
+      }
+      ${
+        p.needsKey
+          ? html`<div class="stack" style="gap:.5rem">
+          <b>${p.keys && p.keys.length ? "Replace the key" : "Connect a key"}</b>
+          ${
+            opts.canWrite
+              ? html`<form method="post" action="/providers/${p.slug}/key" class="row" autocomplete="off">
+              <label class="f">Gateway<select name="gateway">${opts.gateways.map((g) => html`<option value="${g}">${g}</option>`)}</select></label>
+              <label class="f" style="flex:1;min-width:16rem">API key<input name="secret" type="password" required minlength="8" maxlength="400" autocomplete="off" spellcheck="false"></label>
+              <button>${p.keys && p.keys.length ? "Replace key" : "Store key"}</button></form>
+              <p class="small muted" style="margin:0">The key goes straight to Cloudflare's Secrets Store for the gateway. The hub never keeps it or shows it again.${p.keysUrl ? html` Make or copy one on <a href="${p.keysUrl}" rel="noreferrer">${p.name}'s keys page</a>.` : ""}</p>`
+              : html`<p class="small muted" style="margin:0">To store or replace keys here, the gateway token needs AI Gateway Edit and Secrets Store Edit (Setup). Until then, keys are typed in Cloudflare: AI > AI Gateway > the gateway > Provider keys.${p.keysUrl ? html` Make or copy one on <a href="${p.keysUrl}" rel="noreferrer">${p.name}'s keys page</a>.` : ""}</p>`
+          }</div>`
+          : ""
+      }
+      ${p.console ? html`<p class="small" style="margin:0"><a href="${p.console}" rel="noreferrer">${p.name}'s own usage and limits page</a></p>` : ""}
+    </div></section>
+
+    <section><h2>Hub models that use it</h2>
+      ${
+        p.routes.length
+          ? html`<div class="card flush scroll"><table><thead><tr><th>Hub model</th><th>Model at ${p.name}</th><th>Place in the route</th></tr></thead><tbody>${p.routes.map(
+              (r) => html`<tr><td><code>${r.route}</code></td><td class="small">${r.models.map((m) => html`<code>${m}</code> `)}</td>
+                <td>${r.positions.map((pos) => html`<span class="badge ${pos === 1 ? "ok" : ""}">${pos === 1 ? "first choice" : `try ${pos} of ${r.of}`}</span> `)}</td></tr>`,
+            )}</tbody></table></div>
+            <p class="small muted">Routes are set in the repo (cloudflare.yaml and config/config.yaml) and applied to the gateways with scripts/cloudflare_gateway.py.</p>`
+          : html`<div class="card muted">No hub model uses ${p.name} yet.</div>`
+      }
+    </section>
+
+    <section><h2>Free limits and use today</h2>
+      ${
+        p.limits.length
+          ? html`<div class="stack">${p.limits.map(
+              (r) => html`<div class="card">
+              <div class="split"><div><code>${r.model}</code> <span class="small muted">resets ${r.resets}</span></div><div style="min-width:12rem">${meter(r.usedShare)}</div></div>
+              <div class="small muted" style="margin:.4rem 0">Today: ${used(r.today.requests, r.rpd)} calls · ${used(r.today.tokens, r.tpd)} tokens${r.today.errors ? html` · <span style="color:var(--danger)">${n(r.today.errors)} failed</span>` : ""}</div>
+              <div class="small muted">${r.note}</div>
+              <form method="post" action="/limits" class="row" style="margin-top:.75rem">
+                <input type="hidden" name="provider" value="${r.provider}"><input type="hidden" name="model" value="${r.model}"><input type="hidden" name="back" value="/providers/${p.slug}">
+                <label class="f">Calls/min<input name="rpm" value="${r.rpm ?? ""}" style="width:6rem"></label>
+                <label class="f">Calls/day<input name="rpd" value="${r.rpd ?? ""}" style="width:6rem"></label>
+                <label class="f">Tokens/min<input name="tpm" value="${r.tpm ?? ""}" style="width:7rem"></label>
+                <label class="f">Tokens/day<input name="tpd" value="${r.tpd ?? ""}" style="width:7rem"></label>
+                <label class="f" style="flex:1;min-width:14rem">Note<input name="note" maxlength="200" value="${r.note}"></label>
+                <button class="outline">Save limits</button>
+              </form></div>`,
+            )}</div>`
+          : html`<div class="card muted">No limits recorded for ${p.name}.</div>`
+      }
     </section>`,
   );
 }
