@@ -623,6 +623,7 @@ HUB_KEY=hubk_...   # from Apps or My keys; keep it on the server`;
         <tr><td class="nowrap"><code>POST /v1/chat/completions</code></td><td>OpenAI-style chat. <code>model</code> is one of the hub models below; <code>stream: true</code> works.</td></tr>
         <tr><td class="nowrap"><code>GET /v1/models</code></td><td>The models this key may use.</td></tr>
         <tr><td class="nowrap"><code>GET /v1/usage</code></td><td>Calls used and left today, for the person and, with an app key, the app.</td></tr>
+        <tr><td class="nowrap"><code>GET /v1/capacity</code></td><td>Everything an agent needs to plan its next run: calls left today, how many background jobs may still use, each provider's free limit left, and route warnings.</td></tr>
         <tr><td class="nowrap"><code>GET /v1/health</code></td><td>Is the hub up. No key needed.</td></tr>
       </tbody></table></div></section>
     <section><h2>Optional headers</h2><div class="card flush scroll"><table>
