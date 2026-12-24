@@ -45,6 +45,37 @@ Cerebras Qwen 3.8 27B and Inkling 2 Small were **not** added: re-reading Cerebra
 credit faster, not add free room. The route versions before this change stay under each route's **Versions** in
 Cloudflare for a rollback: `hub-fast` f09af197, `hub-json` 38ed3751, `hub-long` b7ec4a09, `hub-private` dfd815dc.
 
+## Workers AI models for the agent team (2026-12-24)
+
+Rishi, 2026-12-24 ("Add Workers AI now"): three open models on Workers AI, on the same Cloudflare account, so the
+24/7 agent team has its own small models without a server of its own.
+
+| Name | Model | For | Neurons per 1M tokens (in / out) |
+|---|---|---|---|
+| `hub-tools` | `@cf/ibm-granite/granite-4.0-h-micro` (IBM, Apache 2.0) | tool calls, checklists, short JSON steps | 1,545 / 10,182 |
+| `hub-reason` | `@cf/zai-org/glm-4.7-flash` (Z.ai, MIT) | the hardest agent steps: plans, multi-step reasoning | 5,500 / 36,364 |
+| `hub-embed` | `@cf/qwen/qwen3-embedding-0.6b` (Alibaba, Apache 2.0) | lesson search for the tutor, 1,024 numbers per text | 1,073 / none |
+
+All three share the account's **10,000 free neurons a day** (with the Llama model already on `hub-fast` and
+`hub-json`). On the Workers **Free** plan, calls past that fail until 00:00 UTC and nothing is charged; the gateway
+then moves `hub-tools` and `hub-reason` to their next provider (Groq, then Gemini). On Workers Paid the same calls
+would be billed at $0.011 per 1,000 neurons, so check the plan at
+https://dash.cloudflare.com/c9c7b53bbfc274af5555177b5fb937ae/workers/plans before relying on the cap.
+
+Rough split of 10,000 neurons: a Granite tool step of 1,000 tokens in and 200 out is about 3.6 neurons; a GLM step of
+1,000 in and 1,000 out with thinking is about 42 (about 14 with `chat_template_kwargs: {"enable_thinking": false}`,
+which skips the thinking); embedding a 2,000-word lesson is about 3. So 100 GLM steps (4,200), 500 Granite steps
+(1,800) and the whole course library embedded once (40 lessons, about 120) still leave room for the Llama fallback.
+The Overview's neuron estimate counts every Workers AI answer.
+
+GLM-4.7-Flash thinks before it answers by default. Give it `max_tokens` of 2,000 or more, or turn thinking off;
+with 300 it spent every token thinking and returned no answer in testing.
+
+`hub-embed` is not a gateway route (gateway routes are chat only): `POST /v1/embeddings` on the hub dashboard calls
+Workers AI through the `llm-hub` gateway itself. One model only, because vectors from two models can't be compared.
+The shared clients' gateway-only mode still uses Gemini's `gemini-embedding-001` (3,072 numbers), so an app keeps to
+one of the two.
+
 ## Nebius (added 2026-12-23)
 
 Nebius Token Factory is an OpenAI-compatible API (`https://api.tokenfactory.nebius.com/v1/`, `Authorization: Bearer`

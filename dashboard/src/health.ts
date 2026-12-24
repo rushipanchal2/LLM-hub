@@ -25,6 +25,8 @@ export const FIRST_PROVIDER: Record<string, string> = {
   "hub-json": "cerebras",
   "hub-long": "google-ai-studio",
   "hub-private": "groq",
+  "hub-tools": "workers-ai",
+  "hub-reason": "workers-ai",
 };
 
 const KNOWN_PROVIDERS = ["groq", "cerebras", "workers-ai", "google-ai-studio", "custom-nebius", "openrouter", "anthropic"];
@@ -42,6 +44,10 @@ export const NEURONS_PER_M: Record<string, { in: number; out: number }> = {
   "@cf/meta/llama-3.1-8b-instruct-fp8-fast": { in: 4119, out: 34868 },
   "@cf/google/gemma-4-26b-a4b-it": { in: 9091, out: 27273 },
   "@cf/openai/gpt-oss-120b": { in: 31818, out: 68182 },
+  // Read from Cloudflare's model catalog on 2026-12-24 ($ per 1M tokens / $0.011 per 1,000 neurons).
+  "@cf/ibm-granite/granite-4.0-h-micro": { in: 1545, out: 10182 },
+  "@cf/zai-org/glm-4.7-flash": { in: 5500, out: 36364 },
+  "@cf/qwen/qwen3-embedding-0.6b": { in: 1073, out: 0 },
 };
 export const WORKERS_AI_DAILY_NEURONS = 10_000;
 

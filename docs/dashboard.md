@@ -282,8 +282,9 @@ curl https://llm-hub-dashboard.sagebold99.workers.dev/v1/chat/completions \
   -d '{"model":"hub-fast","messages":[{"role":"user","content":"Say hello"}]}'
 ```
 
-Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.sagebold99.workers.dev/v1`. Only chat
-is passed on; embeddings stay on the gateway (docs/calling.md). The dashboard's Connect page has the same code in
+Any OpenAI-compatible client works with base URL `https://llm-hub-dashboard.sagebold99.workers.dev/v1`. Chat goes to
+`/v1/chat/completions` and embeddings to `/v1/embeddings` (model `hub-embed`, Qwen3 Embedding 0.6B on Workers AI,
+1,024 numbers per text, at most 100 texts a call; each call counts once against the daily limits). The dashboard's Connect page has the same code in
 more languages. Streaming works, but streamed calls are counted
 without their tokens.
 
@@ -300,7 +301,6 @@ npx wrangler dev    # local run; put the secrets in dashboard/.dev.vars (git-ign
 ## Later
 
 - Per-user and per-app limits on tokens as well as calls.
-- Embeddings through the dashboard (`/v1/embeddings`), once a gateway route for them is settled.
 - Alerts (email or a webhook) when an app's failure rate jumps.
 - Read Groq's remaining-limit headers if the gateway starts passing them on.
 - A custom domain, if the academy gets one on Cloudflare.

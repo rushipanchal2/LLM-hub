@@ -42,6 +42,33 @@ export async function gatewayUsage(env: Env, doFetch: Fetch, start: Date, end: D
   return (groups as UsageGroup[]).filter((g) => wanted.has(g.dimensions.gateway));
 }
 
+/** Embedding routes: served by POST /v1/embeddings, not the gateway's chat routes (dynamic/ routes are chat only).
+ * One model per name, because vectors from two models can't be compared. Kept in step with config.yaml's hub-embed. */
+export const EMBED_MODELS: Record<string, { provider: string; model: string; dimensions: number }> = {
+  "hub-embed": { provider: "workers-ai", model: "@cf/qwen/qwen3-embedding-0.6b", dimensions: 1024 },
+};
+
+/** Sends texts to an embedding model on Workers AI through the public gateway, with the server's gateway token. */
+export async function callEmbeddings(
+  env: Env,
+  doFetch: Fetch,
+  call: { model: string; input: string[]; email: string; app: string | null; tags: string },
+): Promise<Response | null> {
+  if (!env.HUB_TOKEN) return null;
+  return doFetch(`${api(env)}/accounts/${env.CF_ACCOUNT_ID}/ai/v1/embeddings`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.HUB_TOKEN}`,
+      "content-type": "application/json",
+      "user-agent": USER_AGENT,
+      "cf-aig-gateway-id": env.HUB_GATEWAY,
+      "cf-aig-collect-log-payload": "false",
+      "cf-aig-metadata": JSON.stringify({ user: call.email, app: call.app ?? "none", tags: call.tags }),
+    },
+    body: JSON.stringify({ model: call.model, input: call.input }),
+  });
+}
+
 export type GatewayCall = { model: string; private: boolean; body: Record<string, unknown>; email: string; app: string | null; tags: string; cacheTtl?: number | null };
 
 /** Sends one chat call to the route for `model` on its gateway, with the server's gateway token. Returns Cloudflare's
