@@ -52,12 +52,12 @@ test("summarize counts answers per provider, failures and backups per route, and
 
 test("summarize warns on failures, backups, limits nearly used and Workers AI neurons", () => {
   const failing = Array.from({ length: 6 }, (_, i) => row({ at: ago(i), status: 502, served_by: null, error: "x", ms: 100 }));
-  const backups = Array.from({ length: 6 }, () => row({ model: "hub-json", served_by: "cerebras/gpt-oss-120b" }));
+  const backups = Array.from({ length: 6 }, () => row({ model: "hub-json", served_by: "groq/openai/gpt-oss-120b" }));
   const neurons = Array.from({ length: 700 }, () => row({ model: "hub-json", served_by: "workers-ai/@cf/meta/llama-3.1-8b-instruct-fp8-fast", at: ago(60) }));
   const limits = [{ provider: "groq", model: "openai/gpt-oss-120b", usedShare: 0.9, resets: "rolling" } as LimitRow];
   const w = summarize([...failing, ...backups, ...neurons], now, limits).warnings.join("\n");
   assert.match(w, /hub-fast failed 6 of its last 6 calls/);
-  assert.match(w, /hub-json: \d+% of answered calls came from a backup provider, not groq/);
+  assert.match(w, /hub-json: \d+% of answered calls came from a backup provider, not cerebras/);
   assert.match(w, /groq openai\/gpt-oss-120b has used 90%/);
   assert.match(w, /Workers AI has used about \d+% of today's 10,000 free neurons/);
 });

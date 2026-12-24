@@ -21,8 +21,8 @@ export type HealthRow = {
 /** The provider each route tries first, as built by scripts/cloudflare_gateway.py from config/config.yaml
  * (tests/test_cloudflare_routes.py checks this list against the routes). A call answered by anyone else fell back. */
 export const FIRST_PROVIDER: Record<string, string> = {
-  "hub-fast": "groq",
-  "hub-json": "groq",
+  "hub-fast": "cerebras",
+  "hub-json": "cerebras",
   "hub-long": "google-ai-studio",
   "hub-private": "groq",
 };

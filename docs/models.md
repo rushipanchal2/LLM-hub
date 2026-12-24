@@ -16,9 +16,9 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 
 | Provider | Models used | Free-tier limit set as `rpm` | Source |
 |---|---|---|---|
-| Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 10 (100 a day, 200K tokens a day; read 2026-12-22) | [Groq models](https://console.groq.com/docs/models) |
+| Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 10 (100 a day, 200K tokens a day; read 2026-12-22). One limit for all routes, so since 2026-12-24 `hub-private` tries Groq first and `hub-fast` and `hub-json` try it last of the free providers | [Groq models](https://console.groq.com/docs/models) |
 | Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) |
-| Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras and Gemini | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 | Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
 | Nebius Token Factory | `openai/gpt-oss-120b`, last in `hub-fast` and `hub-json` (and so last in `hub-long`'s fallback) | 5 (a low weight on the self-hosted hub; Nebius scales its own limit from your use) | [gpt-oss-120b on Nebius](https://nebius.com/models/openai/gpt-oss-120b) |
