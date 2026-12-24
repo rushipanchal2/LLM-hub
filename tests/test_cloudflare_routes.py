@@ -42,18 +42,26 @@ class RoutesTest(unittest.TestCase):
 
     def test_routes_follow_config_order_then_fallbacks(self):
         r = self.want["llm-hub"]["routes"]
-        self.assertEqual(walk(r["hub-fast"])[:2], ["groq", "cerebras"])
+        self.assertEqual(walk(r["hub-fast"])[:2], ["cerebras", "google-ai-studio"])
         self.assertEqual(walk(r["hub-long"])[0], "google-ai-studio")
         for name, elements in r.items():
             self.assertNotIn("openrouter", walk(elements), name)
             self.assertGreaterEqual(len(walk(elements)), 2, f"{name} needs a fallback")
 
-    def test_workers_ai_is_a_step_after_groq_and_cerebras_never_private(self):
+    def test_groq_is_kept_for_private_data(self):
+        # Groq's free plan allows 100 calls a day in all, and hub-private has only two providers.
+        self.assertEqual(walk(self.want["llm-hub-private"]["routes"]["hub-private"])[0], "groq")
         r = self.want["llm-hub"]["routes"]
         for name in ("hub-fast", "hub-json"):
             order = walk(r[name])
-            self.assertEqual(order[:3], ["groq", "cerebras", "workers-ai"], name)
-            self.assertLess(order.index("workers-ai"), order.index("google-ai-studio"), name)
+            for other in ("cerebras", "google-ai-studio", "workers-ai"):
+                self.assertLess(order.index(other), order.index("groq"), f"{name}: {other}")
+
+    def test_workers_ai_is_a_step_in_the_shared_routes_never_private(self):
+        r = self.want["llm-hub"]["routes"]
+        for name in ("hub-fast", "hub-json"):
+            order = walk(r[name])
+            self.assertEqual(order[:3], ["cerebras", "google-ai-studio", "workers-ai"], name)
         self.assertNotIn("workers-ai", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
 
     def test_nebius_is_last_in_every_shared_route_and_never_private(self):

@@ -27,10 +27,10 @@ fit it. The rest of this README describes that self-hosted hub; the model names 
 
 | Model name | For | Goes to |
 |---|---|---|
-| `hub-fast` | short summaries, scoring | Groq, Cerebras, Workers AI, Gemini Flash-Lite, OpenRouter free; then `hub-long`; Nebius last |
-| `hub-json` | answers that must be one JSON object | Groq, Cerebras, Workers AI, Gemini Flash-Lite; then `hub-long`; Nebius last |
+| `hub-fast` | short summaries, scoring | Cerebras, Gemini Flash-Lite, Workers AI, OpenRouter free, Groq; then `hub-long`; Nebius last |
+| `hub-json` | answers that must be one JSON object | Cerebras, Gemini Flash-Lite, Workers AI, Groq; then `hub-long`; Nebius last |
 | `hub-long` | course drafts, long context | Gemini Flash; then `hub-fast`; Nebius last |
-| `hub-private` | resumes, personal data | Groq, Cerebras only (no fallback) |
+| `hub-private` | resumes, personal data | Groq, Cerebras only (no fallback); Groq's 100 free calls a day are kept for it |
 | `hub-premium` | hard reasoning | Claude (paid); no app has it yet |
 | `hub-embed` | embeddings | Gemini embeddings |
 

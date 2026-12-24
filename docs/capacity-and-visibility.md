@@ -60,6 +60,9 @@ Figures from the providers' pages unless marked; "per call" assumes about 500 to
 
 ### Recommended order
 
+_2026-12-24: the shared routes now go Cerebras, Gemini Flash-Lite, Workers AI, Groq, so public content work no longer
+uses up the 100 Groq calls a day that `hub-private` depends on._
+
 1. **(Built 2026-12-22) Workers AI as a new step in `hub-fast` and `hub-json`**, after Groq and Cerebras and before Gemini,
    with `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (about 12.5 neurons a call; `@cf/google/gemma-4-26b-a4b-it` spent its
    whole answer on hidden reasoning in a test and returned nothing, so it was left out). No sign-up.

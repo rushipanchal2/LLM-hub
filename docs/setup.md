@@ -138,5 +138,5 @@ A web page for the hub with Google sign-in, free limits left and the people who 
   routes and stored provider keys (marked beta) are included on Free. If the dashboard asks for a paid plan at step 4
   or 5, stop there and tell me.
 - **Different from the self-hosted hub:** any token on a gateway can call any route on it (all the apps are yours),
-  there are no per-app budgets, Groq is always tried first instead of spreading calls across providers, and paid
+  there are no per-app budgets, each route tries its providers in a fixed order instead of spreading calls across providers, and paid
   Claude (`hub-premium`) isn't set up. The weekly usage report is replaced by the gateway's **Analytics** page.
