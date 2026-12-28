@@ -3,7 +3,57 @@
 Apps ask for a job, not a provider. The hub maps each name to a list of provider models in
 [`config/config.yaml`](../config/config.yaml), so a provider can be swapped there without touching any app.
 
-## Routing
+## Routing on the live hub (since 2026-12-28)
+
+The hub dashboard (https://hub.shipaiacademy.com/v1) picks the provider for each call itself, in
+[`dashboard/src/router.ts`](../dashboard/src/router.ts). Before, Cloudflare's dynamic routes did it: a fixed list tried
+from the top every time.
+
+| Model name | Order (free first, Nebius's credit last) |
+|---|---|
+| `hub-fast` | Gemini 3.5 Flash-Lite, Workers AI GLM-4.7-Flash, Cerebras, Groq gpt-oss-20b, Groq Qwen, Groq gpt-oss-120b, Gemini 3.6 Flash, Nebius |
+| `hub-json` | Gemini 3.5 Flash-Lite, Cerebras, GLM-4.7-Flash, Groq gpt-oss-20b, Qwen, gpt-oss-120b, Gemini 3.6 Flash, Nebius |
+| `hub-long` | Gemini 3.6 Flash, Cerebras, Gemini 3.5 Flash-Lite, GLM-4.7-Flash, Groq gpt-oss-20b, Qwen, gpt-oss-120b, Nebius |
+| `hub-private` | Groq gpt-oss-120b, Qwen, gpt-oss-20b, Workers AI GLM-4.7-Flash, Cerebras, Workers AI gpt-oss-20b |
+| `hub-tools`, `hub-reason` | Workers AI first, then Groq (and Gemini for `hub-reason`) |
+
+For each call the router:
+
+1. **Skips full providers.** It counts every answer per model (calls, tokens, neurons) against the free limits on the
+   Models & limits page, each over the provider's own day. Providers with room go first, in the order above. Full and
+   resting ones are still tried at the end, because a limit figure can be out of date.
+2. **Sends each provider a request it accepts.** Gemini refuses `seed` and a few other settings, so those are left out
+   for it, and it is asked to think briefly (it took 9 to 17 seconds otherwise). Workers AI gets a `max_tokens` of
+   4,096 (8,192 on `hub-long`) when the app sent none, because its own default cuts every answer at 256 tokens.
+3. **Moves on** after an error, a timeout (15 seconds a try on `hub-private`, 60 elsewhere), an empty answer, a
+   cut-off answer, or broken JSON when the app asked for JSON.
+4. **Lets a provider rest** after it says it is full: about a minute for a per-minute limit, half an hour or so for a
+   daily one, six hours when its credit is gone or the model isn't there, an hour for a refused key. Other failures
+   rest it only when they repeat.
+5. **Says what happened.** Activity's latest calls show which providers were tried first and why they failed; Providers
+   has a "Routing right now" list. The answer carries `x-hub-served-by` and `x-hub-tried`, and a 429 carries
+   `retry-after`.
+
+Shared routes stop using Workers AI at 6,000 neurons a day, so 4,000 stay for `hub-private`.
+
+`scripts/cloudflare_gateway.py` still builds Cloudflare's dynamic routes in the same order. The hub uses them only if
+the gateway refuses its token at the address the router calls, and for model names an admin adds by hand.
+
+### What went wrong on 2026-12-27
+
+577 calls that day (India time), 46 refused, all on `hub-private`:
+
+- **38 calls** found every provider full: Groq's three models had used their 100 free calls each, which left Cerebras
+  alone at 5 calls a minute. **4 calls** hit the private gateway's own limit of 30 a minute (now 120). **4 calls** hit
+  the AI Academy app's daily cap in the hub, then 500 (now 800).
+- **Gemini answered nothing.** Calls went through Cloudflare's REST address, where a dynamic route never reached
+  Gemini, and Gemini refuses the `seed` that the academy's agents send. The router uses the gateway's own address.
+- **Workers AI was barely used** (about 180 of 10,000 neurons): it wasn't on `hub-private`, and it cut its answers at
+  256 tokens.
+- **The "1,000 calls"** on the Overview is the hub's own daily cap on the owner's login, set on Users. No provider
+  sets it.
+
+## Routing on the self-hosted hub (later)
 
 - Inside a name, calls are spread across its providers, weighted by each one's free-tier requests per minute
   (`rpm`), so no single free tier runs dry first.
@@ -18,9 +68,9 @@ Apps ask for a job, not a provider. The hub maps each name to a list of provider
 |---|---|---|---|
 | Groq | `openai/gpt-oss-120b` (Llama 3.3 70B became enterprise-only on 16 Aug 2026) | 10 (100 a day, 200K tokens a day; read 2026-12-22). One limit for all routes, so since 2026-12-24 `hub-private` tries Groq first and `hub-fast` and `hub-json` try it last of the free providers | [Groq models](https://console.groq.com/docs/models) |
 | Groq (added 2026-12-24) | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, in every route just before Groq's `gpt-oss-120b`, and in `hub-private` right after it | 10 each (100 a day and 200K tokens a day each on the free plan, read 2026-12-24; Groq's page doesn't say outright that each model has its own quota) | [Groq rate limits](https://console.groq.com/docs/rate-limits) |
-| Cerebras | `gpt-oss-120b` | 30 | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) Not a free tier: a $5 trial credit that expires 30 days after it's granted; then Cerebras stops answering until credits are bought (rate limits page, read 2026-12-24), and routes move on to the next provider |
-| Workers AI (Cloudflare) | `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, in `hub-fast` and `hub-json` after Cerebras and Gemini | 20 (10,000 free neurons a day for the account, about 800 calls; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10 | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
+| Cerebras | `gpt-oss-120b` | 5 (trial: 5 calls a minute, 1M tokens a day, read 2026-12-28) | [Cerebras models](https://inference-docs.cerebras.ai/models/overview) Not a free tier: a $5 trial credit that expires 30 days after it's granted; then Cerebras stops answering until credits are bought (rate limits page, read 2026-12-24), and routes move on to the next provider |
+| Workers AI (Cloudflare) | `@cf/zai-org/glm-4.7-flash` in every route (it replaced `llama-3.1-8b-instruct-fp8-fast` on 2026-12-28), `@cf/openai/gpt-oss-20b` last in `hub-private` | 20 (10,000 free neurons a day for the account, roughly 700 calls with thinking off; fails past that on the Free plan) | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| Google Gemini | `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-embedding-001` | 10. Google shows the free limits only in [AI Studio](https://aistudio.google.com/rate-limit). Until the real numbers are copied in, the hub uses figures others measured (Sept and Dec 2026): Flash-Lite 15 a minute and 500 a day, 3.6 Flash 5 a minute and 20 a day | [Gemini models](https://ai.google.dev/gemini-api/docs/models) |
 | OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | [OpenRouter free models](https://openrouter.ai/blog/tutorials/free-llm-apis-compared/) |
 | Nebius Token Factory | `openai/gpt-oss-120b`, last in `hub-fast` and `hub-json` (and so last in `hub-long`'s fallback) | 5 (a low weight on the self-hosted hub; Nebius scales its own limit from your use) | [gpt-oss-120b on Nebius](https://nebius.com/models/openai/gpt-oss-120b) |
 | Anthropic | `claude-sonnet-5` | none (paid) | |
@@ -130,6 +180,10 @@ whose own pages say they don't keep API inputs by default:
   30 days only when troubleshooting or investigating abuse ([Your data](https://console.groq.com/docs/your-data)).
 - Cerebras: does not retain API requests, responses or prompt content
   ([Does Cerebras retain my data?](https://cerebras-inference.help.usepylon.com/articles/1811589793-does-cerebras-retain-my-data)).
+- Cloudflare Workers AI (added 2026-12-28): Cloudflare doesn't use what is sent to train models, and "does not retain
+  inputs or outputs after they are no longer needed to process the request"
+  ([Data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)). Every hub call already passes
+  through Cloudflare, so this adds no new company.
 
 Gemini's free tier may use inputs for training outside the EU, UK and EEA, so it is never in `hub-private`.
 `tests/check_config.py` fails CI if a non-listed provider is added to `hub-private` or if it gets a fallback.

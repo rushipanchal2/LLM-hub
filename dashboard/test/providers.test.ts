@@ -99,3 +99,22 @@ test("Cloudflare refusing the token leaves keys alone and says why", async () =>
   const r = await handle(req("/providers/groq/key", { cookie: await sessionCookie("boss@gmail.com"), form: { gateway: "llm-hub", secret: "gsk_live_secret_value_123" } }), env, fakeFetch({ configStatus: 403 }).impl);
   assert.equal(r.headers.get("location"), "/providers/groq?m=key-refused");
 });
+
+test("the Providers page says which provider has room now and which is resting, for shared and private routes", async () => {
+  const env = adminEnv();
+  const soon = new Date(Date.now() + 120_000).toISOString();
+  env.DB.raw.exec(`INSERT INTO model_state (provider, model, rest_until, rest_reason, last_error_at, last_status, last_error)
+    VALUES ('cerebras','gpt-oss-120b','${soon}','too many calls this minute (429)','${new Date().toISOString()}',429,'too many calls this minute (429)')`);
+  const page = await (await handle(req("/providers", { cookie: await sessionCookie("boss@gmail.com") }), env, fakeFetch().impl)).text();
+  assert.ok(page.includes("Routing right now") && page.includes("Private route right now"));
+  assert.ok(page.includes("resting") && page.includes("too many calls this minute (429)") && page.includes("has room"));
+  const priv = page.slice(page.indexOf("Private route right now"));
+  assert.ok(!priv.includes("gemini") && priv.includes("glm-4.7-flash"));
+});
+
+test("the Overview says the daily number is the hub's own cap, not a provider's", async () => {
+  const env = adminEnv();
+  const page = await (await handle(req("/", { cookie: await sessionCookie("boss@gmail.com") }), env, fakeFetch().impl)).text();
+  assert.ok(page.includes("your own cap of 1,000"));
+  assert.ok(page.includes("a cap set in this hub"));
+});

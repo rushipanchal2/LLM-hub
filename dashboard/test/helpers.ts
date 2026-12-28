@@ -121,11 +121,11 @@ export function fakeFetch(opts: { idToken?: string; analytics?: unknown; gateway
       const n = Array.isArray(body?.input) ? body.input.length : 1;
       return new Response(JSON.stringify({ object: "list", data: Array.from({ length: n }, (_, i) => ({ object: "embedding", index: i, embedding: [0.1, 0.2, i] })), model: body?.model }));
     }
-    if (url.includes("/ai/v1/chat/completions")) {
+    if (url.includes("/ai/v1/chat/completions") || url.includes("/compat/chat/completions")) {
       const status = opts.gatewayStatus ?? 200;
       if (status !== 200) return new Response(JSON.stringify({ error: { message: "provider said no" } }), { status });
       return new Response(
-        JSON.stringify({ model: "gpt-oss-120b", choices: [{ message: { content: "hello there" } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }),
+        JSON.stringify({ model: "gpt-oss-120b", choices: [{ message: { content: body?.response_format?.type === "json_object" ? '{"fruit":"mango"}' : "hello there" }, finish_reason: "stop" }], usage: { prompt_tokens: 7, completion_tokens: 3 } }),
       );
     }
     return new Response("unexpected", { status: 599 });

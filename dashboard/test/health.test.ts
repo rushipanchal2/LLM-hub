@@ -16,10 +16,12 @@ test("answeredBy reads the gateway's provider and model headers, else the model 
   assert.equal(answeredBy(new Headers()), null);
 });
 
-test("providerOf knows the hub's providers and leaves old model-only rows unknown", () => {
+test("providerOf knows the hub's providers, and Groq's and Cerebras's old model-only rows", () => {
   assert.equal(providerOf("groq/openai/gpt-oss-120b"), "groq");
   assert.equal(providerOf("workers-ai/@cf/meta/llama-3.1-8b-instruct-fp8-fast"), "workers-ai");
-  assert.equal(providerOf("openai/gpt-oss-120b"), null);
+  assert.equal(providerOf("openai/gpt-oss-120b"), "groq");
+  assert.equal(providerOf("gpt-oss-120b"), "cerebras");
+  assert.equal(providerOf("something/else"), null);
   assert.equal(providerOf(null), null);
 });
 
@@ -45,7 +47,7 @@ test("summarize counts answers per provider, failures and backups per route, and
   const fast = h.routes.find((r) => r.route === "hub-fast")!;
   assert.equal(fast.calls, 4);
   assert.equal(fast.failed, 1);
-  assert.equal(fast.fellBack, 2);
+  assert.equal(fast.fellBack, 3);
   assert.ok(h.neuronsToday > 12 && h.neuronsToday < 13);
   assert.deepEqual(h.warnings, []);
 });
@@ -57,7 +59,7 @@ test("summarize warns on failures, backups, limits nearly used and Workers AI ne
   const limits = [{ provider: "groq", model: "openai/gpt-oss-120b", usedShare: 0.9, resets: "rolling" } as LimitRow];
   const w = summarize([...failing, ...backups, ...neurons], now, limits).warnings.join("\n");
   assert.match(w, /hub-fast failed 6 of its last 6 calls/);
-  assert.match(w, /hub-json: \d+% of answered calls came from a backup provider, not cerebras/);
+  assert.match(w, /hub-json: \d+% of answered calls came from a backup provider, not google-ai-studio/);
   assert.match(w, /groq openai\/gpt-oss-120b has used 90%/);
   assert.match(w, /Workers AI has used about \d+% of today's 10,000 free neurons/);
 });

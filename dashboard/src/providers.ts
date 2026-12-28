@@ -37,7 +37,7 @@ export const PROVIDERS: ProviderInfo[] = [
     mark: "Gq",
     hue: 30,
     kind: "free",
-    about: "Free plan. Keeps no API inputs by default, so it is the private route's first choice.",
+    about: "Free plan: 100 calls a day for each of its 3 models. Keeps no API inputs by default, so it is the private route's first choice.",
     needsKey: true,
     keysUrl: "https://console.groq.com/keys",
     console: "https://console.groq.com/settings/limits",
@@ -48,7 +48,7 @@ export const PROVIDERS: ProviderInfo[] = [
     mark: "Ge",
     hue: 250,
     kind: "free",
-    about: "Gemini API free tier through Google AI Studio. First choice for long drafts.",
+    about: "Gemini API free tier through Google AI Studio. First choice on every shared route; never used for private data.",
     needsKey: true,
     keysUrl: "https://aistudio.google.com/apikey",
     console: "https://aistudio.google.com/rate-limit",
@@ -96,11 +96,12 @@ export const PROVIDERS: ProviderInfo[] = [
   },
 ];
 
-/** The providers each hub model tries, in order. The gateway routes are made from cloudflare.yaml and
+/** The providers each hub model tries, in order: src/router.ts works through this list, trying the ones with room
+ * first. The gateway routes (now only the fallback) are made from cloudflare.yaml and
  * config/config.yaml by scripts/cloudflare_gateway.py; tests/test_cloudflare_routes.py checks this copy matches them.
  * hub-embed is served by POST /v1/embeddings (src/cloudflare.ts EMBED_MODELS), not a gateway route. */
 // ROUTE_CHAINS_JSON_START
-export const ROUTE_CHAINS: Record<string, [string, string][]> = {"hub-fast": [["cerebras", "gpt-oss-120b"], ["google-ai-studio", "gemini-3.5-flash-lite"], ["workers-ai", "@cf/meta/llama-3.1-8b-instruct-fp8-fast"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-json": [["cerebras", "gpt-oss-120b"], ["google-ai-studio", "gemini-3.5-flash-lite"], ["workers-ai", "@cf/meta/llama-3.1-8b-instruct-fp8-fast"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-long": [["google-ai-studio", "gemini-3.6-flash"], ["cerebras", "gpt-oss-120b"], ["google-ai-studio", "gemini-3.5-flash-lite"], ["workers-ai", "@cf/meta/llama-3.1-8b-instruct-fp8-fast"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-tools": [["workers-ai", "@cf/ibm-granite/granite-4.0-h-micro"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["workers-ai", "@cf/meta/llama-3.1-8b-instruct-fp8-fast"]], "hub-reason": [["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["groq", "qwen/qwen3.8-27b"]], "hub-private": [["groq", "openai/gpt-oss-120b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-20b"], ["cerebras", "gpt-oss-120b"]]};
+export const ROUTE_CHAINS: Record<string, [string, string][]> = {"hub-fast": [["google-ai-studio", "gemini-3.5-flash-lite"], ["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["cerebras", "gpt-oss-120b"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-json": [["google-ai-studio", "gemini-3.5-flash-lite"], ["cerebras", "gpt-oss-120b"], ["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-long": [["google-ai-studio", "gemini-3.6-flash"], ["cerebras", "gpt-oss-120b"], ["google-ai-studio", "gemini-3.5-flash-lite"], ["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-120b"], ["custom-nebius", "openai/gpt-oss-120b"]], "hub-tools": [["workers-ai", "@cf/ibm-granite/granite-4.0-h-micro"], ["groq", "openai/gpt-oss-20b"], ["groq", "qwen/qwen3.8-27b"], ["workers-ai", "@cf/zai-org/glm-4.7-flash"]], "hub-reason": [["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["groq", "openai/gpt-oss-120b"], ["google-ai-studio", "gemini-3.6-flash"], ["groq", "qwen/qwen3.8-27b"]], "hub-private": [["groq", "openai/gpt-oss-120b"], ["groq", "qwen/qwen3.8-27b"], ["groq", "openai/gpt-oss-20b"], ["workers-ai", "@cf/zai-org/glm-4.7-flash"], ["cerebras", "gpt-oss-120b"], ["workers-ai", "@cf/openai/gpt-oss-20b"]]};
 // ROUTE_CHAINS_JSON_END
 export const EMBED_CHAINS: Record<string, [string, string][]> = { "hub-embed": [["workers-ai", "@cf/qwen/qwen3-embedding-0.6b"]] };
 

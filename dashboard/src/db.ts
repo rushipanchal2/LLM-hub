@@ -393,6 +393,7 @@ export type CallRecord = {
   error: string | null;
   stream: boolean;
   job?: string | null;
+  tries?: string | null; // providers that failed before the answer, and why (src/router.ts)
 };
 
 /** Counts one call against the person (and app), and writes it to the call log, in one batch. */
@@ -406,9 +407,9 @@ export async function recordCall(db: D1Database, c: CallRecord) {
          tokens_out = tokens_out + excluded.tokens_out, errors = errors + excluded.errors`,
     ).bind(c.email, day, c.tokens_in, c.tokens_out, failed),
     db.prepare(
-      `INSERT INTO request_log (at, email, app_id, key_id, source, model, served_by, status, ms, tokens_in, tokens_out, error, stream, job)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.served_by, c.status, c.ms, c.tokens_in, c.tokens_out, c.error, c.stream ? 1 : 0, c.job ?? null),
+      `INSERT INTO request_log (at, email, app_id, key_id, source, model, served_by, status, ms, tokens_in, tokens_out, error, stream, job, tries)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(nowIso(), c.email, c.app_id, c.key_id, c.source, c.model, c.served_by, c.status, c.ms, c.tokens_in, c.tokens_out, c.error, c.stream ? 1 : 0, c.job ?? null, c.tries ?? null),
   ];
   if (c.app_id) {
     stmts.push(
@@ -469,6 +470,7 @@ export type LogRow = {
   tokens_in: number;
   tokens_out: number;
   error: string | null;
+  tries: string | null;
 };
 
 export async function activity(db: D1Database, f: ActivityFilter) {
@@ -509,7 +511,7 @@ export async function activity(db: D1Database, f: ActivityFilter) {
     .all<{ day: string; calls: number; errors: number }>();
   const { results: recent } = await db
     .prepare(
-      `SELECT at, email, app_id, source, model, served_by, status, ms, tokens_in, tokens_out, error FROM request_log
+      `SELECT at, email, app_id, source, model, served_by, status, ms, tokens_in, tokens_out, error, tries FROM request_log
        WHERE ${w.sql} ORDER BY id DESC LIMIT 50`,
     )
     .bind(...w.args)

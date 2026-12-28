@@ -37,7 +37,18 @@ test (Dec 22) the REST API refused Groq and Gemini by name ("invalid input"), so
 Cerebras, while the gateway address reached all three. The shared clients still accept a REST address, with the
 token in `Authorization` and `cf-aig-gateway-id`.
 
-Errors to expect on Cloudflare: 401 for a wrong or deleted token, 429 when the gateway's rate limit is reached, and
+**Apps with a hub key** (`https://hub.shipaiacademy.com/v1`, `Authorization: Bearer hubk_...`) get the router: it skips
+full providers and leaves out settings a provider refuses, so an app can send `seed` or `response_format` freely.
+Answers carry `x-hub-served-by` (provider/model) and `x-hub-tried`. Errors from the router:
+
+| HTTP | `error.type` | What the app should do |
+|---|---|---|
+| 429 | `providers_busy` | every provider is at a free limit: wait the seconds in `retry-after`, then try again |
+| 429 | `daily_limit`, `app_daily_limit` | the hub's own cap on the person or the app: it resets at 00:00 UTC, or raise it on Users or Apps |
+| 400 | `request_refused` | every provider refused this request: fix the request, retrying won't help |
+| 502 | `all_providers_failed` | providers are down or too slow: try again in a minute |
+
+Errors to expect when calling a gateway directly: 401 for a wrong or deleted token, 429 when the gateway's rate limit is reached, and
 the last provider's error when every provider of a route failed (the gateway's **Logs** page shows each try).
 
 ## On the self-hosted hub (later)

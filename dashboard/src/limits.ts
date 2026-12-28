@@ -7,6 +7,7 @@
 // provider changes it, and add rows for new providers there.
 
 import type { LimitOverride } from "./db.ts";
+import { allChains } from "./providers.ts";
 
 export type Limit = {
   provider: string; // Cloudflare's provider name, as analytics reports it
@@ -24,12 +25,18 @@ export type Limit = {
   added?: boolean; // added by an admin, not built in
 };
 
-/** Published free-tier limits for the models in config/config.yaml, as read on the providers' pages on 2026-12-21. */
-export const DEFAULT_LIMITS: Limit[] = [
+/** The hub models whose route holds this provider model, read from the routes so the two can't drift apart. */
+const usedBy = (provider: string, model: string): string[] =>
+  Object.entries(allChains())
+    .filter(([, chain]) => chain.some(([p, m]) => p === provider && m === model))
+    .map(([route]) => route);
+
+/** Free-tier limits for the models in config/config.yaml, from the providers' pages (last read 2026-12-28). The router
+ * (src/router.ts) skips a model that has reached them, so a wrong number here costs calls: correct it on the page. */
+const LIMITS: Omit<Limit, "routes">[] = [
   {
     provider: "groq",
     model: "openai/gpt-oss-120b",
-    routes: ["hub-fast", "hub-json", "hub-private"],
     rpm: 10,
     rpd: 100,
     tpm: 8_000,
@@ -37,12 +44,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "rolling",
     source: "https://console.groq.com/docs/rate-limits",
     console: "https://console.groq.com/settings/limits",
-    note: "Groq's free plan, read 2026-12-22. 100 calls a day is the tightest limit in the hub, so routes move on to Cerebras and Workers AI.",
+    note: "Groq's free plan, read 2026-12-27: 100 calls and 200K tokens a day. Kept for hub-private; shared routes use it last.",
   },
   {
     provider: "groq",
     model: "openai/gpt-oss-20b",
-    routes: ["hub-fast", "hub-json", "hub-long", "hub-private"],
     rpm: 10,
     rpd: 100,
     tpm: 8_000,
@@ -50,12 +56,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "rolling",
     source: "https://console.groq.com/docs/rate-limits",
     console: "https://console.groq.com/settings/limits",
-    note: "Groq's free plan, read 2026-12-24. Added so routes have more free Groq room; Groq's page lists limits by model but doesn't say outright that each model has its own quota.",
+    note: "Groq's free plan, read 2026-12-27: 100 calls and 200K tokens a day. Each model has its own 100: on 2026-12-27 all three answered 100 or more.",
   },
   {
     provider: "groq",
     model: "qwen/qwen3.8-27b",
-    routes: ["hub-fast", "hub-json", "hub-long", "hub-private"],
     rpm: 10,
     rpd: 100,
     tpm: 8_000,
@@ -63,12 +68,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "rolling",
     source: "https://console.groq.com/docs/rate-limits",
     console: "https://console.groq.com/settings/limits",
-    note: "Groq's free plan, read 2026-12-24. Added so routes have more free Groq room; Groq's page lists limits by model but doesn't say outright that each model has its own quota.",
+    note: "Groq's free plan, read 2026-12-27: 100 calls and 200K tokens a day. Each model has its own 100: on 2026-12-27 all three answered 100 or more.",
   },
   {
     provider: "cerebras",
     model: "gpt-oss-120b",
-    routes: ["hub-fast", "hub-json", "hub-private"],
     rpm: 5,
     rpd: null,
     tpm: 30_000,
@@ -76,12 +80,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "rolling",
     source: "https://inference-docs.cerebras.ai/support/rate-limits",
     console: "https://cloud.cerebras.ai",
-    note: "Free trial: these limits hold while the $5 trial credit lasts. 30K tokens a minute uncached, 1M an hour.",
+    note: "Free trial: these limits hold while the $5 trial credit lasts. 30K tokens a minute uncached, 1M an hour. The credit ends 30 days after it was granted; then the hub gets errors here and moves on.",
   },
   {
     provider: "workers-ai",
-    model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
-    routes: ["hub-fast", "hub-json", "hub-tools"],
+    model: "@cf/openai/gpt-oss-20b",
     rpm: null,
     rpd: null,
     tpm: null,
@@ -89,12 +92,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "00:00 UTC",
     source: "https://developers.cloudflare.com/workers-ai/platform/pricing/",
     console: "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
-    note: "Cloudflare's own models, no key. 10,000 free neurons a day for the whole account, about 800 calls of 500 tokens in and 300 out. On the Free plan calls past that fail; nothing is charged. See the neuron estimate under Provider health.",
+    note: "OpenAI's open gpt-oss-20b, the last resort of hub-private. About 18,200 neurons per 1M tokens in and 27,300 per 1M out. All Workers AI models share the account's 10,000 free neurons a day. On the Free plan calls past that fail until 00:00 UTC; nothing is charged.",
   },
   {
     provider: "workers-ai",
     model: "@cf/ibm-granite/granite-4.0-h-micro",
-    routes: ["hub-tools"],
     rpm: null,
     rpd: null,
     tpm: null,
@@ -107,7 +109,6 @@ export const DEFAULT_LIMITS: Limit[] = [
   {
     provider: "workers-ai",
     model: "@cf/zai-org/glm-4.7-flash",
-    routes: ["hub-reason"],
     rpm: null,
     rpd: null,
     tpm: null,
@@ -115,12 +116,11 @@ export const DEFAULT_LIMITS: Limit[] = [
     resets: "00:00 UTC",
     source: "https://developers.cloudflare.com/workers-ai/platform/pricing/",
     console: "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
-    note: "Z.ai GLM-4.7-Flash, thinks before answering. About 5,500 neurons per 1M tokens in and 36,400 per 1M out, so a 1,000 in / 1,000 out step costs about 42 neurons. Send chat_template_kwargs {enable_thinking: false} to skip the thinking. All Workers AI models share the account's 10,000 free neurons a day. On the Free plan calls past that fail until 00:00 UTC; nothing is charged.",
+    note: "Z.ai GLM-4.7-Flash. About 5,500 neurons per 1M tokens in and 36,400 per 1M out, so a help desk answer (800 in, 250 out) costs about 13 neurons. The hub turns its thinking off unless the app asks for it. All Workers AI models share the account's 10,000 free neurons a day. On the Free plan calls past that fail until 00:00 UTC; nothing is charged.",
   },
   {
     provider: "workers-ai",
     model: "@cf/qwen/qwen3-embedding-0.6b",
-    routes: ["hub-embed"],
     rpm: null,
     rpd: null,
     tpm: null,
@@ -133,7 +133,6 @@ export const DEFAULT_LIMITS: Limit[] = [
   {
     provider: "custom-nebius",
     model: "openai/gpt-oss-120b",
-    routes: ["hub-fast", "hub-json", "hub-long"],
     rpm: null,
     rpd: null,
     tpm: null,
@@ -146,33 +145,30 @@ export const DEFAULT_LIMITS: Limit[] = [
   {
     provider: "google-ai-studio",
     model: "gemini-3.5-flash-lite",
-    routes: ["hub-fast", "hub-json"],
-    rpm: null,
-    rpd: null,
-    tpm: null,
+    rpm: 15,
+    rpd: 500,
+    tpm: 250_000,
     tpd: null,
     resets: "midnight Pacific time",
     source: "https://aistudio.google.com/docs/rate-limits",
     console: "https://aistudio.google.com/rate-limit",
-    note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
+    note: "Google shows free limits only in AI Studio. 15 a minute and 500 a day are what others measured in September and December 2026: copy in your own numbers from AI Studio if they differ.",
   },
   {
     provider: "google-ai-studio",
     model: "gemini-3.6-flash",
-    routes: ["hub-long"],
-    rpm: null,
-    rpd: null,
-    tpm: null,
+    rpm: 5,
+    rpd: 20,
+    tpm: 250_000,
     tpd: null,
     resets: "midnight Pacific time",
     source: "https://aistudio.google.com/docs/rate-limits",
     console: "https://aistudio.google.com/rate-limit",
-    note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
+    note: "Google shows free limits only in AI Studio. 5 a minute and 20 a day are what others measured in September and December 2026: copy in your own numbers from AI Studio if they differ. Often answers that it is too busy.",
   },
   {
     provider: "google-ai-studio",
     model: "gemini-embedding-001",
-    routes: [], // the shared clients' gateway-only mode; the hub's hub-embed is Qwen3 on Workers AI
     rpm: null,
     rpd: null,
     tpm: null,
@@ -183,6 +179,8 @@ export const DEFAULT_LIMITS: Limit[] = [
     note: "Google shows free limits only in AI Studio. Copy them in on the Platforms page.",
   },
 ];
+
+export const DEFAULT_LIMITS: Limit[] = LIMITS.map((l) => ({ ...l, routes: usedBy(l.provider, l.model) }));
 
 export function withOverrides(defaults: Limit[], overrides: LimitOverride[]): Limit[] {
   const builtIn = defaults.map((d) => {

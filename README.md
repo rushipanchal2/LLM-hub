@@ -1,3 +1,5 @@
+<img src="brand/llm-hub-tile.svg" alt="LLM hub logo" width="72">
+
 # LLM hub
 
 One OpenAI-compatible API for all my apps. Apps call job-shaped model names (`hub-fast`, `hub-json`, ...) with their
@@ -11,14 +13,16 @@ with one route per model name, built from this repo by `scripts/cloudflare_gatew
 **Dashboard:** a small web app on Cloudflare's free Workers plan: sign in with Google, see how much of each free
 limit is left today, try the model names, register apps with their own keys and limits, watch every call on an
 Activity page, hand over batches as background jobs, and (admins) add people, models and providers. Live at
-https://llm-hub-dashboard.sagebold99.workers.dev (sign-in works; usage numbers wait on one more token). Setup and how it works:
+https://hub.shipaiacademy.com. Setup and how it works:
 [docs/dashboard.md](docs/dashboard.md).
 
 ```
-apps ──(app token)──▶ Cloudflare AI Gateway: llm-hub ─────────▶ Groq · Cerebras · Workers AI · Gemini (free tiers)
-                                                                 then Nebius (promo credit, last resort)
-                                             llm-hub-private ──▶ Groq · Cerebras only
+apps ──(hub key)──▶ hub.shipaiacademy.com ──▶ llm-hub ──────────▶ Gemini · Workers AI · Cerebras · Groq (free tiers)
+                    picks a provider with                         then Nebius (promo credit, last resort)
+                    free room for each call ──▶ llm-hub-private ─▶ Groq · Workers AI · Cerebras only
 ```
+
+Which provider answers, and what happens when one is full: [docs/models.md](docs/models.md#routing-on-the-live-hub-since-2026-12-28).
 
 **Later:** the self-hosted LiteLLM hub in this repo (per-app model lists and budgets, answer cache, paid Claude, usage
 report) still builds and passes CI, ready for Google Cloud Run once billing works
@@ -27,10 +31,10 @@ fit it. The rest of this README describes that self-hosted hub; the model names 
 
 | Model name | For | Goes to |
 |---|---|---|
-| `hub-fast` | short summaries, scoring | Cerebras, Gemini Flash-Lite, Workers AI, OpenRouter free, Groq; then `hub-long`; Nebius last |
-| `hub-json` | answers that must be one JSON object | Cerebras, Gemini Flash-Lite, Workers AI, Groq; then `hub-long`; Nebius last |
-| `hub-long` | course drafts, long context | Gemini Flash; then `hub-fast`; Nebius last |
-| `hub-private` | resumes, personal data | Groq, Cerebras only (no fallback); Groq's 100 free calls a day are kept for it |
+| `hub-fast` | short summaries, scoring | Gemini Flash-Lite, Workers AI, Cerebras, OpenRouter free, Groq; then `hub-long`; Nebius last |
+| `hub-json` | answers that must be one JSON object | Gemini Flash-Lite, Cerebras, Workers AI, Groq; then `hub-long`; Nebius last |
+| `hub-long` | course drafts, long context | Gemini Flash, Cerebras, Gemini Flash-Lite, Workers AI; then `hub-fast`; Nebius last |
+| `hub-private` | resumes, personal data | Groq, Workers AI, Cerebras only (no fallback); Groq's free calls (100 a day per model) are kept for it |
 | `hub-premium` | hard reasoning | Claude (paid); no app has it yet |
 | `hub-embed` | embeddings | Gemini embeddings |
 
@@ -49,7 +53,8 @@ script).
 | 3 | Weekly usage report per app, job and provider | built (`scripts/usage.py`, weekly workflow) |
 | 4 | Shared Python and TypeScript clients; guides for LinkAgent, the router and Autodev; Claude-format endpoint | built ([docs/apps.md](docs/apps.md)) |
 | 5 | Streaming; warm-instance switch for live features | built (`HUB_MIN_INSTANCES`) |
-| + | Dashboard: Google sign-in, free limits left, playground, apps with own keys and limits, Activity (calls, failures, speed), Connect, users, platforms (Cloudflare Worker + D1, free) | live; usage numbers wait on `CF_ANALYTICS_TOKEN` ([docs/dashboard.md](docs/dashboard.md)) |
+| + | Dashboard: Google sign-in, free limits left, playground, apps with own keys and limits, Activity (calls, failures, speed), Connect, users, platforms (Cloudflare Worker + D1, free) | live ([docs/dashboard.md](docs/dashboard.md)) |
+| + | Router: picks a provider with free room for each call, moves on after errors and unusable answers, shows why on the dashboard; new logo | built 2026-12-28, goes live with migration `0007_router.sql` and a deploy ([docs/models.md](docs/models.md#routing-on-the-live-hub-since-2026-12-28)) |
 | + | Background jobs: apps send up to 100 calls at once and collect answers later; queue + 10-minute cron, retries after rate limits, 30% of each day kept for live calls, no `hub-private` | built 2026-12-24, needs the queue, a migration and a deploy ([docs/jobs.md](docs/jobs.md)) |
 | + | Answer cache: repeats that opt in are answered from memory for an hour; private apps never cached | built ([docs/calling.md](docs/calling.md#the-answer-cache)) |
 | + | Nebius Token Factory as the last step of the shared routes (custom provider, $25 promo credit, spend estimate on the dashboard) | live on the routes 2026-12-23; answers once the Nebius key is stored on `llm-hub` ([docs/models.md](docs/models.md#nebius-added-2026-12-23)) |
@@ -64,6 +69,7 @@ section on the dashboard. Kaggle GPUs can't serve the hub under Kaggle's terms. 
 
 | Path | What |
 |---|---|
+| `brand/` | the logo files and how to use them ([brand/README.md](brand/README.md)) |
 | `dashboard/` | the hub dashboard (Cloudflare Worker + D1): Google sign-in, limits overview, playground, keys, users ([docs/dashboard.md](docs/dashboard.md)) |
 | `cloudflare.yaml` | the Cloudflare gateways: which model names each has, logs, rate limit, provider names |
 | `scripts/cloudflare_gateway.py` | `show`, `plan`, `apply`: builds the gateways and routes from `cloudflare.yaml` + `config/config.yaml` |

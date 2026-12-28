@@ -8,6 +8,11 @@ non-commercial, as the rest of the hub.
 Kaggle stays out even for personal projects: the acceptable use policy's ban on "server farming" and "activity
 unrelated to ML data science" applies whoever the calls are for. A notebook Rishi runs by hand to test models is fine.
 
+**Update 2026-12-28:** the hub now routes by free room itself, Workers AI is on `hub-private` too, and Gemini answers.
+Free room for chat is now roughly 300 calls a day on Groq, 500 on Gemini Flash-Lite and 700 on Workers AI. Why calls
+failed on 2026-12-27 and how routing works now: [models.md](models.md#routing-on-the-live-hub-since-2026-12-28).
+Cerebras answers from a $5 trial credit that ends 30 days after it was granted (keys added 2026-12-21).
+
 ## Short answer
 
 1. **Kaggle GPUs can't power the hub.** Kaggle's own terms rule out an always-on model server that apps and students

@@ -9,6 +9,7 @@ import type { App, Route, User } from "./db.ts";
 import { appUsageToday, listRoutes, logRefused, ownerOfKey, recordCall, usageToday } from "./db.ts";
 import { EMBED_MODELS, callEmbeddings, callGateway } from "./cloudflare.ts";
 import { handleJobsApi } from "./jobs.ts";
+import { hasChain, nameOf, noteUse, routeCall, triesText, type Attempt } from "./router.ts";
 
 export const MAX_BODY_BYTES = 512 * 1024;
 
@@ -84,22 +85,51 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
   const route = all.find((r) => r.name === model)!;
   const stream = body.stream === true;
   const started = Date.now();
+  let tries: string | null = null;
   const record = async (status: number, servedBy: string | null, tin: number, tout: number, error: string | null) => {
     const ms = Math.max(1, Date.now() - started);
-    await recordCall(env.DB, { ...base, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error, stream });
+    await recordCall(env.DB, { ...base, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error, stream, tries });
     logLine({ user: user.email, app: app?.id ?? null, job, model, served_by: servedBy, status, ms, tokens_in: tin, tokens_out: tout, error });
   };
+
+  const tags = job ? `dashboard-${source},${job}` : `dashboard-${source}`;
+  const cacheTtl = route.private === 1 ? null : (caller.cacheTtl ?? null);
+  if (hasChain(model) && (route.private === 1 ? env.HUB_PRIVATE_TOKEN : env.HUB_TOKEN)) {
+    const r = await routeCall(env, doFetch, { route: model, private: route.private === 1, body, email: user.email, app: app?.id ?? null, tags, cacheTtl });
+    tries = triesText(r.attempts);
+    const headers = (servedBy: string | null, retryAfter: number | null = null) => hubHeaders(servedBy, r.attempts, retryAfter);
+    if (r.kind === "stream") {
+      // A stream's tokens aren't counted here; the call and the time to the first byte are.
+      const servedBy = nameOf(r.step).slice(0, 80);
+      await record(200, servedBy, 0, 0, null);
+      const h = headers(servedBy);
+      h.set("content-type", r.res.headers.get("content-type") ?? "text/event-stream");
+      return { status: 200, body: null, stream: r.res.body, headers: h, servedBy };
+    }
+    if (r.kind === "answer") {
+      const servedBy = nameOf(r.step).slice(0, 80);
+      await record(200, servedBy, Number(r.parsed?.usage?.prompt_tokens ?? 0) || 0, Number(r.parsed?.usage?.completion_tokens ?? 0) || 0, null);
+      return { status: 200, body: r.parsed, servedBy, headers: headers(servedBy) };
+    }
+    if (r.kind === "failed") {
+      await record(r.status, null, 0, 0, r.type);
+      return { ...apiError(r.status, r.type, r.message), headers: headers(null, r.retryAfter) };
+    }
+    // The gateway refused the hub's token at the new address: use Cloudflare's own route, as before 2026-12-28.
+    console.error(JSON.stringify({ evt: "hub.router.old_route", model }));
+    tries = "the gateway refused the hub's token at the new address; used Cloudflare's own route";
+  }
 
   let res: Response | null;
   try {
     res = await callGateway(env, doFetch, {
       model,
       private: route.private === 1,
-      body,
+      body: { ...body, seed: undefined }, // one body for every provider in the route, and Gemini refuses seed
       email: user.email,
       app: app?.id ?? null,
-      tags: job ? `dashboard-${source},${job}` : `dashboard-${source}`,
-      cacheTtl: route.private === 1 ? null : (caller.cacheTtl ?? null),
+      tags,
+      cacheTtl,
     });
   } catch {
     await record(502, null, 0, 0, "gateway_unreachable");
@@ -130,6 +160,14 @@ export async function chat(env: Env, doFetch: Fetch, caller: Caller, body: Recor
     errorType,
   );
   return { status: res.status, body: parsed, servedBy };
+}
+
+/** What the caller can see about how a call went: who answered, how many were tried, and when to come back. */
+function hubHeaders(servedBy: string | null, attempts: Attempt[], retryAfter: number | null): Headers {
+  const h = new Headers({ "x-hub-tried": String(attempts.length) });
+  if (servedBy) h.set("x-hub-served-by", servedBy);
+  if (retryAfter) h.set("retry-after", String(retryAfter));
+  return h;
 }
 
 export const MAX_EMBED_INPUTS = 100;
@@ -205,6 +243,7 @@ export async function embed(env: Env, doFetch: Fetch, caller: Caller, body: Reco
   const tokens = Number(parsed?.usage?.prompt_tokens ?? 0) || Math.ceil((input as string[]).join(" ").length / 4);
   const data = (Array.isArray(parsed?.data) ? parsed.data : []).map((row: any, i: number) => ({ object: "embedding", index: row.index ?? i, embedding: row.embedding }));
   await record(res.status, `${target.provider}/${target.model}`, tokens, null);
+  await noteUse(env.DB, target, true, tokens, 0); // its neurons count against the same free day
   return {
     status: 200,
     body: { object: "list", data, model, usage: { prompt_tokens: tokens, total_tokens: tokens } },
@@ -227,8 +266,13 @@ function apiError(status: number, type: string, message: string): HubResult {
   return { status, body: { error: { type, message } } };
 }
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+function json(status: number, body: unknown, extra?: Headers): Response {
+  const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
+  for (const k of ["x-hub-served-by", "x-hub-tried", "retry-after"]) {
+    const v = extra?.get(k);
+    if (v) headers.set(k, v);
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 /** The /v1 API for apps and scripts: Authorization: Bearer hubk_... (a personal or an app key). No CORS headers on
@@ -302,10 +346,14 @@ export async function handleApi(env: Env, doFetch: Fetch, request: Request, url:
     if (result.stream) {
       return new Response(result.stream, {
         status: result.status,
-        headers: { "content-type": result.headers?.get("content-type") ?? "text/event-stream", "cache-control": "no-store" },
+        headers: {
+          "content-type": result.headers?.get("content-type") ?? "text/event-stream",
+          "cache-control": "no-store",
+          ...(result.servedBy ? { "x-hub-served-by": result.servedBy } : {}),
+        },
       });
     }
-    return json(result.status, result.body);
+    return json(result.status, result.body, result.headers);
   }
   return json(404, {
     error: { type: "not_found", message: "This hub serves GET /v1/models, GET /v1/usage, GET /v1/health, POST /v1/chat/completions, POST /v1/embeddings and /v1/jobs (background jobs)." },

@@ -18,11 +18,11 @@ export type HealthRow = {
   error: string | null;
 };
 
-/** The provider each route tries first, as built by scripts/cloudflare_gateway.py from config/config.yaml
+/** The provider each route tries first when it has room (src/router.ts), from config/config.yaml
  * (tests/test_cloudflare_routes.py checks this list against the routes). A call answered by anyone else fell back. */
 export const FIRST_PROVIDER: Record<string, string> = {
-  "hub-fast": "cerebras",
-  "hub-json": "cerebras",
+  "hub-fast": "google-ai-studio",
+  "hub-json": "google-ai-studio",
   "hub-long": "google-ai-studio",
   "hub-private": "groq",
   "hub-tools": "workers-ai",
@@ -31,10 +31,19 @@ export const FIRST_PROVIDER: Record<string, string> = {
 
 const KNOWN_PROVIDERS = ["groq", "cerebras", "workers-ai", "google-ai-studio", "custom-nebius", "openrouter", "anthropic"];
 
-/** "groq/openai/gpt-oss-120b" -> "groq". Rows logged before the gateway headers were read hold only the model
- * ("openai/gpt-oss-120b"), so their provider is unknown. */
+/** Rows logged up to 2026-12-28 often hold only the model as the provider spells it, so Groq's and Cerebras's answers
+ * were missing from Provider health. No other provider answered under these names. */
+const MODEL_ONLY: Record<string, string> = {
+  "gpt-oss-120b": "cerebras",
+  "openai/gpt-oss-120b": "groq",
+  "openai/gpt-oss-20b": "groq",
+  "qwen/qwen3.8-27b": "groq",
+};
+
+/** "groq/openai/gpt-oss-120b" -> "groq". */
 export function providerOf(servedBy: string | null): string | null {
   if (!servedBy) return null;
+  if (MODEL_ONLY[servedBy]) return MODEL_ONLY[servedBy];
   const first = servedBy.split("/", 1)[0];
   return KNOWN_PROVIDERS.includes(first) ? first : null;
 }

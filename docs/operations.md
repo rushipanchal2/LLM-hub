@@ -6,6 +6,12 @@
 - **Change a route** (a provider, its order, a model id): edit `config/config.yaml` or `cloudflare.yaml`, merge, then
   with a fresh `AI Gateway · Edit` token: `python3 scripts/cloudflare_gateway.py plan`, then `apply`. Delete the token
   after.
+- **Why did a call fail, or why is a provider idle?** Open https://hub.shipaiacademy.com/providers ("Routing right now")
+  and https://hub.shipaiacademy.com/activity ("tried first" under a call).
+- **Change the order the live hub uses:** edit `config/config.yaml`, copy the new order to `ROUTE_CHAINS` in
+  `dashboard/src/providers.ts` (CI fails if they differ), merge, deploy the Worker. Then `apply` the routes as above.
+- **Correct a provider's free limit:** https://hub.shipaiacademy.com/limits. The router uses the new number on the next
+  call, no deploy needed.
 - **A new app:** add it to `apps.yaml` (`show` says which gateway it lands on), make it a token in that gateway's
   Settings, and put the three settings in the app (docs/setup.md, step 6).
 - **Shut an app out or rotate its token:** delete its token in the gateway's Settings; make a new one if needed.

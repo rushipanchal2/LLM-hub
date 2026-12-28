@@ -15,7 +15,7 @@ gateways:
     description: apps with personal data (LinkAgent's resumes and messages)
     routes: [hub-private]
     logs: false       # no request log at all
-    rpm: 30
+    rpm: 120          # was 30: the gateway itself refused 4 learner calls on 2026-12-27, before any provider was asked
     private: true     # apps.yaml apps with cache false use this gateway; it never caches
 
 # config.yaml provider prefix -> Cloudflare provider name. A provider missing here is left out of the routes:

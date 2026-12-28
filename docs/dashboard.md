@@ -3,7 +3,10 @@
 A small web app for the hub, in [`dashboard/`](../dashboard). It runs as a **Cloudflare Worker with a D1 database**
 on Cloudflare's free plan, in the same Cloudflare account as the gateways (sagebold99). No server, no card.
 
-It looks like AI Academy (same indigo palette, gradient logo, sidebar with sections, cards, light and dark themes).
+Its address is **https://hub.shipaiacademy.com**.
+
+It looks like AI Academy (same indigo palette, sidebar with sections, cards, light and dark themes). Its logo (2026-12-28)
+is ShipAI Academy's sailboat with the sail drawn as two providers joining one hub: [brand/README.md](../brand/README.md).
 
 | Page | Who | What |
 |---|---|---|
@@ -32,8 +35,8 @@ apps    ──hubk_ key ──────▶   (D1: users, apps, ──(analyti
   content policy. Every form checks it came from the dashboard itself.
 - **Users** are rows in D1, not Cloudflare tokens: adding someone needs no Cloudflare change, and removing them signs
   them out at their next page and revokes their keys. The last admin can't be removed or demoted.
-- **Calls through the dashboard** (Playground and `hubk_` keys) go to the gateway routes with the dashboard's own
-  gateway token, tagged with the user's email and app (`cf-aig-metadata`), with prompt text kept out of Cloudflare's
+- **Calls through the dashboard** (Playground and `hubk_` keys) go to the providers through the gateways, in the
+  order the router picks ([models.md](models.md#routing-on-the-live-hub-since-2026-12-28)), with the dashboard's own gateway token, tagged with the user's email and app (`cf-aig-metadata`), with prompt text kept out of Cloudflare's
   logs. Each call counts against the person's daily allowance (UTC day) and, with an app key, the app's too.
 - **Apps** belong to one person. An app key acts as that person, inside the app's own limit and model list; turning
   the app off or removing it stops its keys at once. The `/v1` API sends no CORS headers, so keys stay on servers.
@@ -163,9 +166,18 @@ limits, and says what to add.
 Turning a provider off in the routes, and adding the Oracle server as a provider, are not on the page yet: routes
 change in the repo (cloudflare.yaml) and are applied with `scripts/cloudflare_gateway.py`.
 
+## Routing on the dashboard (added 2026-12-28)
+
+- **Providers > Routing right now** lists every provider model with its state (has room, full, resting and until when),
+  answers today against its free limit, and its last problem. A second list shows the private route.
+- **Activity > Latest calls** shows "tried first" under a call when other providers failed before the one that answered.
+- **Overview** says that the daily number is the hub's own cap on you, not a provider's limit.
+- Migration `0007_router.sql` adds `model_hours` (kept 3 days), `model_state` and the `tries` column on `request_log`.
+  They hold counters and the hub's own short reasons, never prompt, answer or provider text.
+
 ## Testing
 
-- `npm test`: 42 tests on Node 22's runner, with Node's built-in SQLite playing D1.
+- `npm test`: 91 tests on Node 22's runner, with Node's built-in SQLite playing D1.
 - The full flow was also run in the Workers runtime (`wrangler dev --local`) against stand-ins for Google and
   Cloudflare (set `CF_API_BASE`, `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` in `.dev.vars`): sign-in, keys made with
   `Origin: null`, the `/v1` API with a key, playground, adding a member, the member's daily cap, limits, Setup's live

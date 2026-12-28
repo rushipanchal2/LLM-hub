@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { handle } from "../src/index.ts";
 import { MAX_CALLS_PER_JOB, backoffSeconds, consume, readSubmission, sweep, untilNewDay } from "../src/jobs.ts";
+import { ROUTE_CHAINS } from "../src/providers.ts";
 import { req, sessionCookie, testEnv } from "./helpers.ts";
 
 const CRON = { cron: "*/10 * * * *" } as any;
@@ -31,12 +32,13 @@ function api(path: string, key: string, body?: unknown, method?: string) {
 }
 
 /** A gateway that answers each call with its own text, or with the statuses given in order first. */
-function gateway(statuses: number[] = []) {
+function gateway(planned: number[] = []) {
+  const statuses = [...planned];
   let calls = 0;
   const bodies: any[] = [];
   const impl = (async (input: any, init: RequestInit = {}) => {
     const url = String(input);
-    if (!url.includes("/ai/v1/chat/completions")) return new Response("unexpected", { status: 599 });
+    if (!url.includes("/compat/chat/completions")) return new Response("unexpected", { status: 599 });
     const body = JSON.parse(String(init.body));
     bodies.push({ body, headers: new Headers(init.headers) });
     calls++;
@@ -46,14 +48,18 @@ function gateway(statuses: number[] = []) {
     return new Response(
       JSON.stringify({
         model: "gpt-oss-120b",
-        choices: [{ message: { role: "assistant", content: `answer to ${asked}`, reasoning: "hidden thoughts" }, finish_reason: "stop" }],
+        choices: [{ message: { role: "assistant", content: body.response_format ? JSON.stringify({ text: `answer to ${asked}` }) : `answer to ${asked}`, reasoning: "hidden thoughts" }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       }),
-      { headers: { "cf-aig-provider": "cerebras", "cf-aig-model": "gpt-oss-120b" } },
+      { headers: { "cf-aig-step": "0" } },
     );
   }) as typeof fetch;
   return { impl, count: () => calls, bodies };
 }
+
+/** Every provider of hub-json answers 429 once: the whole call is refused. */
+const BUSY_STEPS = ROUTE_CHAINS["hub-json"]!.length;
+const BUSY = Array.from({ length: BUSY_STEPS }, () => 429);
 
 const job = (n: number, extra: Record<string, unknown> = {}) => ({
   name: "summarise",
@@ -79,7 +85,7 @@ test("a job is stored, run by the cron, and its answers collected with the app's
   assert.equal(gw.count(), 3);
   // only the allowed request fields reach the gateway; stream and tools are the hub's to decide
   const first = gw.bodies[0];
-  assert.equal(first.body.model, "dynamic/hub-json");
+  assert.equal(first.body.model, "google-ai-studio/gemini-3.5-flash-lite");
   assert.equal(first.body.stream, false);
   assert.equal(first.body.tools, undefined);
   assert.deepEqual(first.body.response_format, { type: "json_object" });
@@ -91,9 +97,9 @@ test("a job is stored, run by the cron, and its answers collected with the app's
   assert.deepEqual(
     got.calls.map((c: any) => [c.ref, c.status, c.content]),
     [
-      ["news-0", "done", "answer to item 0"],
-      ["news-1", "done", "answer to item 1"],
-      ["news-2", "done", "answer to item 2"],
+      ["news-0", "done", '{"text":"answer to item 0"}'],
+      ["news-1", "done", '{"text":"answer to item 1"}'],
+      ["news-2", "done", '{"text":"answer to item 2"}'],
     ],
   );
   assert.equal(got.calls[0].message.reasoning, undefined, "hidden reasoning isn't kept");
@@ -102,7 +108,7 @@ test("a job is stored, run by the cron, and its answers collected with the app's
   // counted like any call: the owner's and the app's usage, and the call log with source "job"
   const log = env.DB.raw.prepare("SELECT source, job, app_id, served_by FROM request_log").all() as any[];
   assert.equal(log.length, 3);
-  assert.ok(log.every((r) => r.source === "job" && r.job === "summarise" && r.app_id === app && r.served_by === "cerebras/gpt-oss-120b"));
+  assert.ok(log.every((r) => r.source === "job" && r.job === "summarise" && r.app_id === app && r.served_by === "google-ai-studio/gemini-3.5-flash-lite"));
   assert.equal((env.DB.raw.prepare("SELECT requests FROM app_usage").get() as any).requests, 3);
   // requests are dropped once run
   assert.equal((env.DB.raw.prepare("SELECT COUNT(*) AS n FROM job_calls WHERE request IS NOT NULL").get() as any).n, 0);
@@ -140,16 +146,16 @@ test("a rate-limited call waits and tries again; one that keeps failing stops af
   const { key } = await appKey(env, ana);
   const made = (await (await handle(api("/v1/jobs", key, job(1)), env, fetch)).json()) as any;
 
-  const gw = gateway([429]);
+  const gw = gateway(BUSY);
   await sweep(env, gw.impl);
   let row = env.DB.raw.prepare("SELECT * FROM job_calls").get() as any;
   assert.equal(row.status, "queued");
   assert.equal(row.attempts, 1);
   assert.ok(Date.parse(row.next_try_at) > Date.now() + 50_000, "waits about a minute");
-  assert.equal(row.error, "rate_limited");
+  assert.equal(row.error, "providers_busy");
 
   await sweep(env, gw.impl); // not due yet: nothing runs
-  assert.equal(gw.count(), 1);
+  assert.equal(gw.count(), BUSY_STEPS);
 
   env.DB.raw.prepare("UPDATE job_calls SET next_try_at = '2000-01-01T00:00:00.000Z'").run();
   await sweep(env, gw.impl);
@@ -159,12 +165,12 @@ test("a rate-limited call waits and tries again; one that keeps failing stops af
 
   // always failing
   const made2 = (await (await handle(api("/v1/jobs", key, job(1)), env, fetch)).json()) as any;
-  const bad = gateway([503, 503, 503, 503, 503, 503]);
+  const bad = gateway(Array.from({ length: 6 * BUSY_STEPS }, () => 503));
   for (let i = 0; i < 6; i++) {
     env.DB.raw.prepare("UPDATE job_calls SET next_try_at = '2000-01-01T00:00:00.000Z' WHERE job_id = ? AND status = 'queued'").run(made2.id);
     await sweep(env, bad.impl);
   }
-  assert.equal(bad.count(), 5);
+  assert.equal(bad.count(), 5 * BUSY_STEPS);
   const got = (await (await handle(api(`/v1/jobs/${made2.id}`, key), env, fetch)).json()) as any;
   assert.equal(got.status, "failed");
   assert.equal(got.calls[0].status, "failed");
@@ -217,12 +223,12 @@ test("with a queue, each call is sent as a message; a message delivered twice ru
     [`${made.id}:0`, `${made.id}:1`],
   );
 
-  const gw = gateway([429]);
+  const gw = gateway(BUSY);
   const acks: string[] = [];
   const retries: [string, number][] = [];
   const msg = (call: string) => ({ body: { call }, ack: () => acks.push(call), retry: (o: any) => retries.push([call, o.delaySeconds]) });
   await consume({ messages: [msg(`${made.id}:0`), msg(`${made.id}:1`), msg(`${made.id}:1`)] } as any, env, gw.impl);
-  assert.equal(gw.count(), 2, "the second delivery of call 1 is skipped");
+  assert.equal(gw.count(), BUSY_STEPS + 1, "the second delivery of call 1 is skipped");
   assert.deepEqual(acks, [`${made.id}:1`, `${made.id}:1`]);
   assert.equal(retries.length, 1);
   assert.equal(retries[0]![0], `${made.id}:0`);
