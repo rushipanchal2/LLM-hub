@@ -119,7 +119,8 @@ test("every call lands in the call log, without prompts, and Activity shows it b
 
   const rows = env.DB.raw.prepare("SELECT * FROM request_log ORDER BY id").all() as any[];
   assert.equal(rows.length, 3);
-  assert.equal(rows[0].served_by, "gpt-oss-120b");
+  assert.equal(rows[0].served_by, "google-ai-studio/gemini-3.5-flash-lite");
+  assert.match(rows[1].tries, /^google-ai-studio\/gemini-3.6-flash: too many calls this minute \(429\) > cerebras\/gpt-oss-120b/);
   assert.equal(rows[0].tokens_in, 7);
   assert.equal(rows[1].status, 429);
   assert.equal(rows[2].error, "model_not_allowed");

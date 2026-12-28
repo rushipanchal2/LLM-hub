@@ -1,5 +1,5 @@
 // Every page the dashboard serves, as server-rendered HTML in AI Academy's look: the same indigo palette (oklch),
-// the gradient logo tile, a sidebar with sections, rounded cards with icon tiles, and light and dark themes.
+// the hub's own sailboat logo (brand.ts), a sidebar with sections, rounded cards with icon tiles, and light and dark themes.
 // Values go through html``, which escapes them. The only scripts are /theme.js (sets the theme before the page
 // paints) and /app.js (copy buttons, confirm prompts, theme toggle); both are same-origin, so the CSP stays strict.
 
@@ -9,6 +9,8 @@ import type { Health } from "./health.ts";
 import { NEBIUS_CREDIT_USD, WORKERS_AI_DAILY_NEURONS } from "./health.ts";
 import type { LimitRow } from "./limits.ts";
 import type { ProviderSummary } from "./providers.ts";
+import { nameOf, type Room } from "./router.ts";
+import { LOGO_SVG } from "./brand.ts";
 import { formatNumber as n, html, Safe } from "./util.ts";
 
 export const CSS = `
@@ -31,8 +33,9 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .shell{display:flex;min-height:100vh}
 aside.side{position:sticky;top:0;height:100vh;width:256px;flex:none;display:flex;flex-direction:column;gap:1.4rem;padding:1rem;border-right:1px solid var(--border);background:color-mix(in oklch,var(--muted) 25%,transparent)}
 .logo{display:inline-flex;align-items:center;gap:.5rem;font-weight:600;letter-spacing:-.01em;color:var(--fg);font-size:15px}.logo:hover{text-decoration:none}
-.logo .tile{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:#fff;background:linear-gradient(135deg,#6366f1,#8b5cf6,#d946ef);box-shadow:0 1px 3px rgb(139 92 246/.3);transition:transform .2s}
-.logo:hover .tile{transform:rotate(6deg)}
+.logo .tile{display:block;width:30px;height:30px;flex:none;transition:transform .2s}.logo .tile svg{display:block;width:100%;height:100%}
+.logo:hover .tile{transform:rotate(-4deg)}.logo b{font-weight:700}.logo i{font-style:normal;font-weight:500;color:var(--muted-fg)}
+.logo.lg{font-size:20px;gap:.7rem}.logo.lg .tile{width:44px;height:44px}
 .side-top{display:flex;align-items:center;justify-content:space-between;padding:0 .25rem}
 nav.nav{display:flex;flex-direction:column;gap:1.1rem;flex:1;overflow-y:auto}
 nav.nav p{margin:0;padding:0 .75rem .25rem;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:color-mix(in oklch,var(--muted-fg) 80%,transparent)}
@@ -171,7 +174,6 @@ const ICONS: Record<string, Safe> = {
   sun: html`<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>`,
   moon: html`<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>`,
   menu: html`<path d="M4 12h16"/><path d="M4 18h16"/><path d="M4 6h16"/>`,
-  hub: html`<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>`,
   jobs: html`<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>`,
   clock: html`<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`,
   providers: html`<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>`,
@@ -216,8 +218,8 @@ const NAV: { label: string; admin?: boolean; items: [string, string, string][] }
   },
 ];
 
-function logo(): Safe {
-  return html`<a class="logo" href="/"><span class="tile">${icon("hub")}</span><span>LLM hub</span></a>`;
+function logo(large = false): Safe {
+  return html`<a class="logo ${large ? "lg" : ""}" href="/"><span class="tile" aria-hidden="true">${new Safe(LOGO_SVG)}</span><span><b>LLM</b> <i>hub</i></span></a>`;
 }
 
 function themeButton(): Safe {
@@ -261,7 +263,7 @@ export function page(title: string, user: User | null, active: string, body: Saf
       </div>`
     : html`<div class="signin hero"><div class="grid-bg"></div>${flashBox}${body}</div>`;
   return `<!doctype html>${html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${title} · LLM hub</title><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<meta name="robots" content="noindex"><title>${title} · LLM hub</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="alternate icon" href="/favicon.ico" sizes="48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#4F46E5"><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>${inner}</body></html>`}`;
 }
 
@@ -322,7 +324,7 @@ export function lockedPage(): string {
     "Not set up",
     null,
     "",
-    html`<div class="card stack fade"><div>${logo()}</div><p class="muted">This dashboard isn't set up yet, so it's locked. The steps are in docs/dashboard.md in the LLM-hub repo.</p></div>`,
+    html`<div class="card stack fade"><div>${logo(true)}</div><p class="muted">This dashboard isn't set up yet, so it's locked. The steps are in docs/dashboard.md in the LLM-hub repo.</p></div>`,
   );
 }
 
@@ -332,7 +334,7 @@ export function signInPage(reason?: string): string {
     null,
     "",
     html`<div class="card stack fade">
-      <div>${logo()}</div>
+      <div>${logo(true)}</div>
       <h1 style="margin:.5rem 0 0;font-size:22px;letter-spacing:-.02em">One door to every model</h1>
       <p class="muted" style="margin:0">Your calls, your apps and keys, and how much of the free limits is left.</p>
       ${reason ? html`<div class="flash bad">${reason}</div>` : ""}
@@ -368,11 +370,12 @@ export function overviewPage(opts: {
     ${opts.setupGaps.length && user.role === "admin" ? html`<div class="flash bad">Setup isn't finished: ${opts.setupGaps.join(", ")}. See <a href="/status">Setup</a>.</div>` : ""}
     ${health.warnings.map((w) => html`<div class="flash bad">${w}</div>`)}
     <div class="grid">
-      ${stat("gauge", n(left), `calls left today, of ${n(user.daily_requests)} · resets 5:30 AM IST`, meter(share))}
+      ${stat("gauge", n(left), `calls left today of your own cap of ${n(user.daily_requests)} · resets 5:30 AM IST`, meter(share))}
       ${stat("zap", n(opts.today.calls), `your calls today · ${n(opts.today.errors)} failed`)}
       ${stat("activity", ms(opts.today.p95), "the slowest 5% of your calls today took this long or more")}
       ${stat("coins", n(mine.tokens_in + mine.tokens_out), "your tokens today · free plans, so $0")}
     </div>
+    <p class="small muted" style="margin:-.75rem 0 0">The ${n(user.daily_requests)} is a cap set in this hub, for all your apps and keys together. It isn't a provider's limit${user.role === "admin" ? html`; change it on <a href="/users">Users</a>, and an app's own cap on <a href="/apps">Apps</a>` : ""}.</p>
     <div class="grid2">
       <div class="card"><div class="split"><b>Your last 7 days</b><a class="small" href="/activity?range=7d">Activity</a></div>
         ${bars(opts.history.map((h) => ({ day: h.day, calls: h.requests, errors: h.errors })), (d) => d.slice(8))}
@@ -766,7 +769,7 @@ export function activityPage(user: User, act: Activity, view: ActivityView): str
                 <td class="small nowrap">${r.at.slice(5, 19).replace("T", " ")}</td>
                 ${view.scope.everyone ? html`<td class="small">${r.email}</td>` : ""}
                 <td class="small">${r.app_id ? appName(r.app_id) : html`<span class="muted">${r.source === "api" ? "personal key" : r.source}</span>`}</td>
-                <td class="small"><code>${r.model}</code>${r.served_by ? html`<div class="muted">${r.served_by}</div>` : ""}</td>
+                <td class="small"><code>${r.model}</code>${r.served_by ? html`<div class="muted">${r.served_by}</div>` : ""}${r.tries ? html`<div class="muted" title="${r.tries}">tried first: ${r.tries}</div>` : ""}</td>
                 <td>${r.status < 400 ? html`<span class="badge ok">${r.status}</span>` : html`<span class="badge bad">${r.status}</span> <span class="small muted">${r.error ?? ""}</span>`}</td>
                 <td class="r small">${r.ms ? ms(r.ms) : "–"}</td>
                 <td class="r small hide-sm">${n(r.tokens_in)} / ${n(r.tokens_out)}</td>
@@ -964,7 +967,25 @@ function keyLine(p: ProviderSummary): Safe {
   return html`<span class="small muted">${icon("key")} Key ${p.keys[0]!.preview ?? "stored"} · ${p.keys.length === 1 ? "1 gateway" : `${p.keys.length} gateways`}</span>`;
 }
 
-export function providersPage(admin: User, providers: ProviderSummary[], opts: { analyticsError: string | null; keyNote: string | null }, message?: Flash): string {
+const ROOM_WORD: Record<Room["state"], [string, string]> = { ready: ["ok", "has room"], full: ["warn", "full"], resting: ["bad", "resting"] };
+
+/** What the router (router.ts) would do with a call right now, for every provider model in any route. */
+function routingNow(rooms: { shared: Room[]; private: Room[] }): Safe {
+  const table = (title: string, note: string, list: Room[]) => html`<section><h2>${title}</h2><div class="card flush scroll"><table>
+      <thead><tr><th>Provider and model</th><th>Now</th><th class="r">Answered today</th><th class="r hide-sm">Last answer</th><th class="hide-sm">Last problem</th></tr></thead>
+      <tbody>${list.map((r) => {
+        const [tone, word] = ROOM_WORD[r.state];
+        return html`<tr><td><code>${nameOf(r)}</code></td>
+          <td class="small"><span class="badge ${tone}">${word}</span>${r.why ? html`<div class="muted">${r.why}${r.until ? `, back ${r.until.slice(11, 16)} UTC` : ""}</div>` : ""}</td>
+          <td class="r">${used(r.usedToday, r.limit?.rpd ?? null)}</td>
+          <td class="r small nowrap hide-sm">${when(r.row?.last_ok_at)}</td>
+          <td class="small hide-sm">${r.row?.last_error ? html`${r.row.last_error}<div class="muted">${when(r.row.last_error_at)}</div>` : html`<span class="muted">none</span>`}</td></tr>`;
+      })}</tbody></table></div><p class="small muted">${note}</p></section>`;
+  return html`${table("Routing right now", "For each call the hub tries the providers that have room first, in the route's order, then the full and resting ones as a last resort. A provider rests for a while after it says it is full or fails twice. Counts are the hub's own, over each provider's own day.", rooms.shared)}
+    ${table("Private route right now", "hub-private uses only providers that say they don't keep or train on what is sent.", rooms.private)}`;
+}
+
+export function providersPage(admin: User, providers: ProviderSummary[], opts: { analyticsError: string | null; keyNote: string | null; rooms: { shared: Room[]; private: Room[] } }, message?: Flash): string {
   const live = providers.filter((p) => p.kind !== "planned");
   const working = live.filter((p) => p.state === "working" || p.state === "near-limit").length;
   const calls = live.reduce((a, p) => a + p.requestsToday, 0);
@@ -995,6 +1016,7 @@ export function providersPage(admin: User, providers: ProviderSummary[], opts: {
         ${keyLine(p)}
       </a>`,
     )}</div></section>
+    ${routingNow(opts.rooms)}
     <p class="small muted">Tiles show each provider's initials, not its logo. Usage comes from Cloudflare's analytics, which samples counts, so small differences from the providers' own pages are normal.</p>`,
   );
 }
@@ -1052,7 +1074,7 @@ export function providerPage(admin: User, p: ProviderSummary, opts: { gateways: 
               (r) => html`<tr><td><code>${r.route}</code></td><td class="small">${r.models.map((m) => html`<code>${m}</code> `)}</td>
                 <td>${r.positions.map((pos) => html`<span class="badge ${pos === 1 ? "ok" : ""}">${pos === 1 ? "first choice" : `try ${pos} of ${r.of}`}</span> `)}</td></tr>`,
             )}</tbody></table></div>
-            <p class="small muted">Routes are set in the repo (cloudflare.yaml and config/config.yaml) and applied to the gateways with scripts/cloudflare_gateway.py.</p>`
+            <p class="small muted">The order is set in the repo (config/config.yaml and cloudflare.yaml). The hub follows it for each call, skipping providers that are full or resting; Providers shows which ones are now.</p>`
           : html`<div class="card muted">No hub model uses ${p.name} yet.</div>`
       }
     </section>

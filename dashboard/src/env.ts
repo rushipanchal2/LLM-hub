@@ -26,6 +26,7 @@ export interface Env {
 
   // only for local tests (wrangler dev against stand-ins); unset in production
   CF_API_BASE?: string; // default https://api.cloudflare.com/client/v4
+  CF_AIG_BASE?: string; // default https://gateway.ai.cloudflare.com/v1
   GOOGLE_AUTH_URL?: string; // default https://accounts.google.com/o/oauth2/v2/auth
   GOOGLE_TOKEN_URL?: string; // default https://oauth2.googleapis.com/token
 }

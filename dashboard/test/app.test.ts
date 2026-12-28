@@ -90,14 +90,14 @@ test("keys are shown once, stored only as a hash, and work on /v1 until revoked"
   );
   assert.equal(chat.status, 200);
   assert.equal((await chat.json()).choices[0].message.content, "hello there");
-  const sent = ff.seen.find((s) => s.url.includes("/ai/v1/chat/completions"))!;
-  assert.equal(sent.url, "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1/chat/completions");
+  const sent = ff.seen.find((s) => s.url.includes("/chat/completions"))!;
+  assert.equal(sent.url, "https://gateway.ai.cloudflare.com/v1/acct123/llm-hub/compat/chat/completions");
   const h = new Headers(sent.init.headers);
-  assert.equal(h.get("authorization"), "Bearer gateway-token");
-  assert.equal(h.get("cf-aig-gateway-id"), "llm-hub");
+  assert.equal(h.get("cf-aig-authorization"), "Bearer gateway-token");
+  assert.equal(h.get("authorization"), null, "the provider keys stay in the gateway");
   assert.equal(h.get("cf-aig-collect-log-payload"), "false");
   assert.equal(JSON.parse(h.get("cf-aig-metadata")!).user, "boss@gmail.com");
-  assert.equal(sent.body.model, "dynamic/hub-fast");
+  assert.equal(sent.body.model, "google-ai-studio/gemini-3.5-flash-lite");
   const used = await env.DB.prepare("SELECT * FROM usage WHERE email = 'boss@gmail.com'").first();
   assert.deepEqual([used.requests, used.tokens_in, used.tokens_out], [1, 7, 3]);
 
@@ -119,8 +119,8 @@ test("hub-private goes to the private gateway only for users with private access
   const ok = await (await handle(req("/playground", { cookie: admin, form: { model: "hub-private", prompt: "my resume" } }), env, ff.impl)).text();
   assert.match(ok, /hello there/);
   const h = new Headers(ff.seen[0].init.headers);
-  assert.equal(h.get("cf-aig-gateway-id"), "llm-hub-private");
-  assert.equal(h.get("authorization"), "Bearer private-gateway-token");
+  assert.match(ff.seen[0].url, /\/llm-hub-private\/compat\//);
+  assert.equal(h.get("cf-aig-authorization"), "Bearer private-gateway-token");
 
   const env2 = testEnv({ HUB_PRIVATE_TOKEN: undefined });
   await env2.DB.prepare("INSERT INTO users (email, role, private_access, added_at) VALUES ('boss@gmail.com','admin',1,'x')").run();
@@ -134,10 +134,13 @@ test("a user's daily allowance stops calls with 429, and failed calls count as e
   const few = await sessionCookie("few@gmail.com");
   const ff = fakeFetch({ gatewayStatus: 429 });
   const first = await (await handle(req("/playground", { cookie: few, form: { model: "hub-fast", prompt: "a" } }), env, ff.impl)).text();
-  assert.match(first, /provider said no/);
+  assert.match(first, /Every provider for &quot;hub-fast&quot; is at its limit/);
+  assert.doesNotMatch(first, /provider said no/, "a provider's own text can repeat the request, so it isn't shown");
+  const tried = ff.seen.length;
+  assert.equal(tried, 8, "every provider of the route was asked");
   const second = await (await handle(req("/playground", { cookie: few, form: { model: "hub-fast", prompt: "b" } }), env, ff.impl)).text();
   assert.match(second, /used your 1 calls for today/);
-  assert.equal(ff.seen.length, 1);
+  assert.equal(ff.seen.length, tried);
   const used = await env.DB.prepare("SELECT requests, errors FROM usage WHERE email = 'few@gmail.com'").first();
   assert.deepEqual([used.requests, used.errors], [1, 1]);
 });

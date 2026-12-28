@@ -34,9 +34,10 @@ test("limitRows works out what's left and the used share; unknown limits stay un
   assert.equal(groq.requestsLeft, 50);
   assert.equal(groq.usedShare, 0.95);
   assert.equal(groq.edited?.by, "a");
-  const gemini = rows.find((r) => r.model === "gemini-3.6-flash")!;
+  const gemini = rows.find((r) => r.model === "gemini-embedding-001")!;
   assert.equal(gemini.requestsLeft, null);
   assert.equal(gemini.usedShare, null);
+  assert.deepEqual(groq.routes.includes("hub-private"), true, "routes come from the route lists");
 });
 
 test("signed values can't be changed or used after they expire", async () => {

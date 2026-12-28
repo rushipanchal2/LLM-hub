@@ -39,9 +39,11 @@ import { chat, handleApi, modelsFor } from "./hub.ts";
 import { DEFAULT_LIMITS, countByModel, limitRows, parseLimit, withOverrides } from "./limits.ts";
 import type { Counted } from "./limits.ts";
 import { normalizeEmail } from "./util.ts";
-import { PROVIDERS, keyGateways, keyStatus, saveKey, summarizeProviders, type KeyStatus } from "./providers.ts";
+import { PROVIDERS, ROUTE_CHAINS, keyGateways, keyStatus, saveKey, summarizeProviders, type KeyStatus } from "./providers.ts";
 import { audit } from "./db.ts";
 import { backgroundShare, cancelJob, consume, getJob, jobCalls, listJobs, sweep } from "./jobs.ts";
+import { allSteps, loadRooms, pruneRouter } from "./router.ts";
+import { APPLE_ICON_BASE64, FAVICON_ICO_BASE64, LOGO_SVG, fromBase64 } from "./brand.ts";
 import type { ActivityView, Check, Flash } from "./views.ts";
 import {
   APP_JS,
@@ -86,6 +88,10 @@ function redirect(to: string, extra: [string, string][] = []): Response {
   const headers = new Headers({ location: to, ...SECURITY_HEADERS });
   for (const [k, v] of extra) headers.append(k, v);
   return new Response(null, { status: 303, headers });
+}
+
+function iconResponse(body: BodyInit, type: string): Response {
+  return new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
 }
 
 /** Fixed messages shown after a form, picked by a code in the address so nobody can put their own words on the page. */
@@ -357,7 +363,9 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
   if (path === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } });
   if (path === "/theme.js") return new Response(THEME_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
   if (path === "/app.js") return new Response(APP_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
-  if (path === "/favicon.ico") return new Response(null, { status: 204 });
+  if (path === "/favicon.svg") return iconResponse(LOGO_SVG, "image/svg+xml");
+  if (path === "/favicon.ico") return iconResponse(fromBase64(FAVICON_ICO_BASE64), "image/x-icon");
+  if (path === "/apple-touch-icon.png") return iconResponse(fromBase64(APPLE_ICON_BASE64), "image/png");
   if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain" } });
   if (missingSecrets(env).length) return htmlResponse(lockedPage(), 503);
   if (path.startsWith("/v1/")) return handleApi(env, doFetch, request, url, path);
@@ -536,7 +544,10 @@ export async function handle(request: Request, env: Env, doFetch: Fetch): Promis
 
   if (path === "/providers" && request.method === "GET") {
     const v = await providersView(env, doFetch);
-    return htmlResponse(providersPage(user, v.providers, { analyticsError: v.analyticsError, keyNote: keyNote(v.keys) }, flashFrom(url)));
+    const steps = allSteps();
+    const isPrivateStep = (s: { provider: string; model: string }) => ROUTE_CHAINS["hub-private"]!.some(([p, m]) => p === s.provider && m === s.model);
+    const [shared, priv] = await Promise.all([loadRooms(env, steps, false), loadRooms(env, steps.filter(isPrivateStep), true)]);
+    return htmlResponse(providersPage(user, v.providers, { analyticsError: v.analyticsError, keyNote: keyNote(v.keys), rooms: { shared, private: priv } }, flashFrom(url)));
   }
   const provMatch = /^\/providers\/([a-z0-9._-]+)(\/key)?$/.exec(path);
   if (provMatch) {
@@ -641,6 +652,7 @@ export default {
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
     if (event.cron === DAILY_CRON) {
       const gone = await pruneLog(env.DB);
+      await pruneRouter(env.DB);
       console.log(JSON.stringify({ evt: "hub.prune", rows: gone }));
       return;
     }

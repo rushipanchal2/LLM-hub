@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import cloudflare_gateway as cg  # noqa: E402
 
-PRIVATE_PROVIDERS = {"groq", "cerebras"}   # say they don't keep API inputs (docs/models.md)
+PRIVATE_PROVIDERS = {"groq", "cerebras", "workers-ai"}   # say they don't keep or train on API inputs (docs/models.md)
 
 
 def walk(elements):
@@ -42,14 +42,14 @@ class RoutesTest(unittest.TestCase):
 
     def test_routes_follow_config_order_then_fallbacks(self):
         r = self.want["llm-hub"]["routes"]
-        self.assertEqual(walk(r["hub-fast"])[:2], ["cerebras", "google-ai-studio"])
+        self.assertEqual(walk(r["hub-fast"])[:3], ["google-ai-studio", "workers-ai", "cerebras"])
         self.assertEqual(walk(r["hub-long"])[0], "google-ai-studio")
         for name, elements in r.items():
             self.assertNotIn("openrouter", walk(elements), name)
             self.assertGreaterEqual(len(walk(elements)), 2, f"{name} needs a fallback")
 
     def test_groq_is_kept_for_private_data(self):
-        # Groq's free plan allows 100 calls a day in all, and hub-private has only two providers.
+        # Groq's free plan allows 100 calls a day per model, and few providers may see private data.
         self.assertEqual(walk(self.want["llm-hub-private"]["routes"]["hub-private"])[0], "groq")
         r = self.want["llm-hub"]["routes"]
         for name in ("hub-fast", "hub-json"):
@@ -57,12 +57,15 @@ class RoutesTest(unittest.TestCase):
             for other in ("cerebras", "google-ai-studio", "workers-ai"):
                 self.assertLess(order.index(other), order.index("groq"), f"{name}: {other}")
 
-    def test_workers_ai_is_a_step_in_the_shared_routes_never_private(self):
+    def test_every_route_has_several_providers_to_turn_to(self):
         r = self.want["llm-hub"]["routes"]
-        for name in ("hub-fast", "hub-json"):
-            order = walk(r[name])
-            self.assertEqual(order[:3], ["cerebras", "google-ai-studio", "workers-ai"], name)
-        self.assertNotIn("workers-ai", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
+        for name in ("hub-fast", "hub-json", "hub-long"):
+            self.assertGreaterEqual(len(set(walk(r[name]))), 4, name)
+        self.assertEqual(set(walk(self.want["llm-hub-private"]["routes"]["hub-private"])), PRIVATE_PROVIDERS)
+
+    def test_gemini_never_sees_private_data(self):
+        # Google's free tier may use what is sent to improve its products.
+        self.assertNotIn("google-ai-studio", walk(self.want["llm-hub-private"]["routes"]["hub-private"]))
 
     def test_nebius_is_last_in_every_shared_route_and_never_private(self):
         r = self.want["llm-hub"]["routes"]
